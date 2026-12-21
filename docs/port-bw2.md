@@ -104,9 +104,9 @@ Ele usa dois métodos:
 
 Resultado para os 111 nomes de `cmake/` e `reimpl` (os de `reimpl` também aparecem no `cmake/`): 29 `candidate`,
 45 `callsite` e 37 `weak`. Os `weak` não são usados. Muitas vezes acertam o arquivo, mas confundem funções irmãs
-(as três `CLACT_Set*AnimSeq` caíam na mesma). Conferi 13 pares lendo os dois lados (`review` = `ok` na tabela). Entre
-eles estão `NitroMain` → `main`, o laço principal inteiro (`GFL_USE_*` → `GFLAppUpdate`, `GameUpdate`,
-`GameUpdateVBlank`...) e `POKE_TOOL_CalcParam` → `PokemonParty_RecalcStatsCore`. Os outros 61 estão como `auto`.
+(as três `CLACT_Set*AnimSeq` caíam na mesma). Conferi todos os 74 pares `candidate` e `callsite` lendo os dois lados,
+e todos estão certos (`review` = `ok`). Entre eles estão `NitroMain` → `main`, o laço principal inteiro (`GFL_USE_*` →
+`GFLAppUpdate`, `GameUpdate`, `GameUpdateVBlank`...), o heap (`GFL_HEAP_*` → `GFL_Heap*`), o `TCBL` e o NVRAM.
 
 Os 37 `weak` foram revistos à mão, lendo os dois lados. 34 viraram `manual`: partículas, `CLACT`, `TCBL`, `ARC_TOOL`,
 expheap, `GFL_USE_*`, personal etc. Alguns exemplos:
@@ -152,8 +152,6 @@ manifesto e o mapa nas revisões fixadas (do aletheia baixa só o `layout/functi
 
 ## Próximos passos
 
-0. **Revisar os 61 pares `auto`** da tabela (os `candidate` e `callsite` ainda não lidos). Os nomes do boot já têm
-   par.
 1. **Build:** o `cmake/boot.cmake` compila um arquivo por função a partir de `src/matched/` do aletheia e percorre as
    chamadas a partir de `NitroMain`. O pokebw2 tem um arquivo por unidade de código. O próximo trabalho é gerar, a
    partir do manifesto, a lista de fontes e a tabela de overlays que o `boot.cmake`, o `overlays.cmake` e o
