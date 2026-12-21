@@ -452,6 +452,23 @@ As unidades excluídas são as do DSProt (`lib/dsprot`: 5 no ov165 e as 5 `*_mul
 (ov189). As funções delas são quase todos os stubs (ov189 69, ov337 41, ov165 34). Uma `static` citada de fora da unidade
 seguiria por um stub e aparece no resumo. Hoje a contagem é 0. A saída do BW1 continua idêntica byte a byte.
 
+### Os overlays compilados
+
+O `cmake/bw2.cmake` roda o `ovlink.py` no configure (`--set-name bw2`, em `build/.../bw2ovl`) e compila cada unidade
+como no boot: cópia pelo `dsaddr.py` (asm cortado, sem `BUGFIX`) e um wrapper que inclui o cabeçalho de link da
+unidade antes. O alvo `eidos_bw2_overlays` tem os 1213 objetos. O CI confere que cada unidade planejada vira um
+objeto. Ajustes que a compilação pediu:
+
+- `closure._header`: uma função `static inline` de um header também declara o nome. Antes o `ovlink` dava a
+  `NNS_G3dGlbFlush` (`nnsys/g3d.h`) um protótipo próprio que conflitava com a definição. O BW1 sai idêntico.
+- `-fshort-wchar` nos overlays: o `wchar_t` do DS tem 16 bits (`mb_wm.c` enche um `u16[]` com `L"multiboot"`).
+- `dsaddr.py`: o `REBATTLE_TRAINER_COUNT` de `script_trainer_script.c` vira `enum`. O mwcc dobra o `const int`
+  que dimensiona o array, e o C não.
+- `tools/ovlink_exclusions_bw2.txt`, a lista padrão para uma raiz do pokebw2: `dsprot_cipher_entry.c`, cujo header
+  traz o `asm` de cache do DS Protect. São 12 unidades excluídas no total.
+
+O link dos overlays ao módulo, com a tabela de overlays gerada do config, é o passo seguinte.
+
 ## Mapa das referências do Eidos
 
 O Eidos cita funções do Black em três lugares: os arquivos do aletheia listados no `cmake/`, os `stubs/reimpl_<endereço>.c`

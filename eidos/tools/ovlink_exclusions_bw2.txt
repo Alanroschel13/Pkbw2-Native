@@ -1,0 +1,7 @@
+# tools/ovlink_exclusions_bw2.txt -- pokebw2 overlay sources tools/ovlink.py
+# leaves out for Black 2 (its default for a pokebw2 root, as
+# ovlink_exclusions.txt is Black's): the path as pokebw2's delinks spell it,
+# then the reason.  Their functions become stubs.
+#
+# Sources whose own bodies are mwcc `asm` are found without a line here.
+lib/dsprot/src/dsprot_cipher_entry.c   DS Protect: its header's DSProt_FlushCache is mwcc inline asm (CP15 cache ops)

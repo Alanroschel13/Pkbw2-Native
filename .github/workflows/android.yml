@@ -191,16 +191,15 @@ jobs:
           n=$(find ../build/bw2/CMakeFiles/eidos_bw2_boot_game.dir -name '*.o' | wc -l)
           echo "objects: $n"
           test "$n" -ge 500 || { echo "too few Black 2 objects: $n"; exit 1; }
-      - name: Plan the Black 2 overlays (ovlink on the pokebw2 index)
+      - name: Plan and compile the Black 2 overlays
         working-directory: eidos
         run: |
-          # tools/ovlink.py reads pokebw2's config (docs/port-bw2.md, "Os overlays: o índice do pokebw2"):
-          # every C unit of every overlay, its statics defined, the linker's veneers resolved.
-          EIDOS_SOURCE_TREE=game EIDOS_BW2_VERSION=b2_us python3 -I tools/ovlink.py \
-            --aletheia-root ../build/pokebw2 --overlays ALL --out-dir ../build/bw2ovl --summary \
-            > ../build/bw2ovl_summary.txt
-          head -1 ../build/bw2ovl_summary.txt
-          python3 - ../build/bw2ovl/ovl_report.txt <<'PY'
+          # The configure above ran tools/ovlink.py on pokebw2's config (cmake/bw2.cmake,
+          # docs/port-bw2.md "Os overlays: o índice do pokebw2"): every C unit of every
+          # overlay, its statics defined, the linker's veneers resolved.
+          report=../build/bw2/bw2ovl/ovl_report.txt
+          head -1 "$report"
+          python3 - "$report" <<'PY'
           import re, sys
           text = open(sys.argv[1]).read()
           m = re.search(r"(\d+) overlays, (\d+) translation units", text)
@@ -216,5 +215,13 @@ jobs:
           assert defined >= 13000, "too few defined functions"
           # the excluded asm units (DSProt, DWC crypt) leave their functions as stubs
           assert stubs <= 200, "too many stubs: %d" % stubs
-          assert excluded <= 11, "too many excluded units: %d" % excluded
+          # a tripwire, no margin: a newly excluded unit (asm the scan finds, or a line
+          # in tools/ovlink_exclusions_bw2.txt) is a decision to look at, not drift
+          assert excluded <= 12, "too many excluded units: %d" % excluded
           PY
+          # every planned unit compiles (the link into the module comes next)
+          cmake --build ../build/bw2 --target eidos_bw2_overlays -j "$(nproc)"
+          units=$(grep -c '' ../build/bw2/bw2ovl/ovl_units.txt)
+          n=$(find ../build/bw2/CMakeFiles/eidos_bw2_overlays.dir -name '*.o' | wc -l)
+          echo "overlay objects: $n of $units units"
+          test "$n" -eq "$units" || { echo "an overlay unit did not compile"; exit 1; }
