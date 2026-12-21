@@ -95,6 +95,10 @@ FUNC_PTR_DECL = re.compile(r"\(\s*\*+\s*(?:const\s+|volatile\s+)*([A-Za-z_]\w*)\
 RET_PTR_DECL = re.compile(r"\(\s*\*+\s*(?:const\s+|volatile\s+)*([A-Za-z_]\w*)\s*\(")
 # A quoted `#include`, the form a matched file uses for aletheia's headers.
 INCLUDE_QUOTED = re.compile(r'^\s*#\s*include\s+"([^"]+)"', re.M)
+# `#include <...>`: followed only through the build's include directories
+# (pokebw2 ships its own libc headers in include/; aletheia's units take the
+# host's, which never declare a game name).
+INCLUDE_ANGLE = re.compile(r'^\s*#\s*include\s+<([^>]+)>', re.M)
 
 # C's reserved words plus the spellings matched files use for mwcc
 # extensions; none of them can name a symbol.
@@ -272,7 +276,7 @@ def _include_candidates(cur, inc, include_dirs):
 
 # A run asks for the headers of a thousand units, and the units share them:
 # each file is read and scanned once, and each candidate looked for once.
-_HEADERS = {}            # path -> (what it declares, what it includes), or None
+_HEADERS = {}            # path -> (declares, quoted includes, angle includes), or None
 _EXISTS = {}
 
 
@@ -286,7 +290,8 @@ def _header(path):
             _HEADERS[key] = None
         else:
             _HEADERS[key] = (frozenset(SourceScan(text).declared),
-                             tuple(INCLUDE_QUOTED.findall(text)))
+                             tuple(INCLUDE_QUOTED.findall(text)),
+                             tuple(INCLUDE_ANGLE.findall(text)))
     return _HEADERS[key]
 
 
@@ -385,15 +390,23 @@ def included_declarations(path, include_dirs=()):
             if head is None:
                 continue
             out |= head[0]
-            includes = head[1]
+            includes, angled = head[1], head[2]
         else:
             try:
                 with open(cur, encoding="utf-8", errors="replace") as fh:
-                    includes = INCLUDE_QUOTED.findall(fh.read())
+                    text = fh.read()
             except OSError:
                 continue
+            includes = INCLUDE_QUOTED.findall(text)
+            angled = INCLUDE_ANGLE.findall(text)
         for inc in includes:
             for cand in _include_candidates(cur, inc, include_dirs):
+                if _is_there(cand):
+                    stack.append(cand)
+                    break
+        for inc in angled if include_dirs else ():
+            for d in include_dirs:
+                cand = os.path.normpath(os.path.join(d, inc))
                 if _is_there(cand):
                     stack.append(cand)
                     break

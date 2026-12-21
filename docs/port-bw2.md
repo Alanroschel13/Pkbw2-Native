@@ -252,7 +252,39 @@ armazenamento e nenhuma definição duplicada. Ainda faltam:
 - `OS_IRQTable` e `OSi_IrqCallbackInfo` de `os_irqTable.c` têm nomes diferentes dos do shim (`g_02FE0020`,
   `g_02150F38`), então não colidem. Mas são uma segunda cópia das mesmas tabelas, que precisa ser unificada antes de
   compilar;
-- ligar o `generate` ao `cmake/bw2.cmake` e compilar.
+- ligar o `generate` ao `cmake/bw2.cmake` e compilar (feito, ver abaixo).
+
+### A compilação das unidades do BW2
+
+O `cmake/bw2.cmake` agora compila as 546 unidades do boot no alvo `eidos_bw2_boot_game` (biblioteca de objetos, que
+nada linka ainda), como o `cmake/boot.cmake` faz para o Black: cópia do `dsaddr.py` com o corte do `gamecut.py`,
+cabeçalho de link do `bootlink.py generate` e um wrapper por unidade.
+
+```sh
+cmake -S eidos -B build-bw2 -G Ninja -DPOKEBW2_ROOT=/caminho/do/pokebw2
+cmake --build build-bw2 --target eidos_bw2_boot_game
+```
+
+O que precisou mudar para as unidades compilarem:
+
+- **Cabeçalhos gerados.** As unidades incluem `constants/*.h`, `text/<arquivo>/<banco>.h`, `constants/pms_words.h` e
+  `constants/script_ids.h`, que o `configure.py` do pokebw2 gera (alvo `constants_headers`), mas ele exige o `dsd` e a
+  ROM extraída. O `tools/bw2_headers.py` roda as mesmas ferramentas do pokebw2 sobre os arquivos de texto do checkout
+  e grava os 1225 cabeçalhos em `build-bw2/bw2boot/include/generated`, sem ROM. Os de `rom/` (programas do DSP) ficam
+  de fora.
+- **`static asm` em protótipo.** `static asm void OSi_AlarmHandler(void *arg);` perdia o `static` mas mantinha o `asm`.
+  O `gamecut.py` agora tira o `asm` também depois de `static`, `inline` ou `extern`.
+- **Declarações implícitas.** O pokebw2 tem libc própria em `include/` (`string.h`, `math.h`...). O
+  `closure.included_declarations` passou a seguir também os `#include <...>`, mas só pelos diretórios de include do
+  pokebw2. Com isso o `generate` não declara mais `int memcpy();` por cima do protótipo do cabeçalho: as declarações
+  implícitas caíram de 4923 para 5. No BW1 (sem diretórios de include) nada muda.
+- **MSL.** As unidades da libc do jogo usam os mesmos renomes `MSL_*` do Black, agora em `cmake/msl_renames.cmake`,
+  compartilhado pelos dois builds.
+- **Detalhes do mwcc.** `-D__thumb` faz o `nitro/math.h` usar o caminho em C (o outro é asm ARM), e o wrapper esvazia
+  `__declspec(section "version")` das strings de assinatura do SDK.
+
+Resultado: as 546 unidades compilam sem erro com o gcc do host (LP64) e com o clang do wasi-sdk (`wasm32`, `-c
+-O1`). O plano do BW2 não muda, e o corte do `gamecut.py` sai igual byte a byte nos 35088 arquivos `.c` do aletheia.
 
 ## Mapa das referências do Eidos
 
@@ -413,7 +445,7 @@ Os dois rodam no job `bw2-port` do CI, sem ROM:
 cd eidos
 cc -std=c99 -Wall -Wextra -Werror -DEIDOS_FAMILY_BW2 -Iinstall -Isdk tests/test_rom_family.c \
    install/ndsrom.c install/sha1.c install/fsutil.c install/blz.c -o /tmp/trf && /tmp/trf /tmp
-python3 -I -m unittest discover -s tests -p 'test_bw2_*.py'   # 54 testes
+python3 -I -m unittest discover -s tests -p 'test_bw2_*.py'   # 67 testes
 ```
 
 O CI também compila o teste sem a macro, para garantir que o build de Black/White continua igual, e roda o
@@ -421,9 +453,9 @@ manifesto e o mapa nas revisões fixadas (do aletheia baixa só o `layout/functi
 
 ## Próximos passos
 
-1. **Build:** levar o configure do BW2 (`cmake/bw2.cmake`) do plano ao `bootlink.py generate`, compilando o port com
-   o `gamespell.h` do BW2 e conferindo os alvos `static`. Depois vêm o `ovlink.py` e o
-   `armdata.py`, que ainda leem `layout/` do aletheia.
+1. **Build:** compilar as 60 fontes do port (`sdk/boot`, `stubs/game_*`) com o `gamespell.h` do BW2 e o
+   `boot_link.c`, e linkar o módulo. Para isso: as 251 funções `open`, os 31 asm pendentes, as tabelas de IRQ
+   duplicadas e o `armdata.py`, que ainda lê o `layout/` do aletheia. Depois vem o `ovlink.py` (overlays).
 2. **Extração:** testar `bw_rom_extract` numa ROM de Black 2. É um cartucho NDSi Enhanced: confirmar que a região
    TWL é ignorada e que a FAT/FNT da parte NTR é lida inteira.
 3. **SDK:** listar as funções do SDK que o BW2 chama e que o `sdk/` ainda não tem. Os dois jogos linkam o mesmo

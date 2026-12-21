@@ -1517,7 +1517,9 @@ def generate(args):
         # generated non-prototype declaration: the header's declaration,
         # parsed after the forced include, would conflict with it.  The
         # generated header cannot see the file's includes; this scan can.
-        inc_decls = closure.included_declarations(unit.path)
+        # (pokebw2's headers are under include directories: closure.py,
+        # Index.include_dirs.)
+        inc_decls = closure.included_declarations(unit.path, idx.include_dirs or ())
         for name in idx.implicit_calls(unit.rel):
             if name in inc_decls:
                 continue

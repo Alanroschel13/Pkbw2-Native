@@ -572,7 +572,9 @@ def cut(text, drop, cut_asm, drop_decls=False, keep_decls=()):
     if cut_asm:
         # `asm` on a prototype (`asm void OS_EnableProtectionUnit(void);`):
         # the keyword goes, the declaration stays.
-        out = re.sub(r"(?m)^([ \t]*)asm[ \t]+(?=[^;{}\n]*\)[ \t]*;)", r"\1", out)
+        out = re.sub(
+            r"(?m)^([ \t]*(?:(?:static|inline|extern)[ \t]+)*)asm[ \t]+(?=[^;{}\n]*\)[ \t]*;)",
+            r"\1", out)
     # A function declared without `static` and defined with it (biginteger.c's
     # CPSi_big_modinv: `extern void ...;` then `static void ... { }`), which
     # mwcc accepts and GCC refuses: the definition loses `static`.
