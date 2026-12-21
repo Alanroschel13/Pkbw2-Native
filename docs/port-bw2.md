@@ -29,7 +29,7 @@ git subtree pull --prefix=eidos https://github.com/Project-Holon/eidos.git main 
 | 2. Build: o que o Eidos cita do Black | **medido**: o mapa por nome e a lista do que falta | `eidos/tools/bw2_portmap.py` |
 | 2. Build: parear funções sem o mesmo nome | **195 de 199** nomes pareados e revistos: 108 da primeira tabela (`cmake/` e `reimpl`), 85 grafias `func_` do port e 2 nomes iguais que apontam para outra função; 4 sem par |  `eidos/tools/bw2_namematch.py`, `eidos/tools/bw2_names.tsv` |
 | 2. Build: as unidades do pokebw2 no formato do Eidos | **feito**: as entradas que `tools/gametree.py` dá para o aletheia | `eidos/tools/bw2_gametree.py` |
-| 2. Build: os geradores do Eidos sobre o pokebw2 | **o plano do boot roda com as listas do BW2**: 549 unidades, 156 funções cortadas pelos shims, `crt0.c` e `game_dsi.c` substituídos inteiros | `eidos/tools/gametree.py`, `closure.py`, `bootlink.py`, `eidos/tools/bw2_addrmap.py`, `eidos/tools/bw2_boot.py` |
+| 2. Build: os geradores do Eidos sobre o pokebw2 | **o configure do CMake planeja o boot do BW2** (`-DPOKEBW2_ROOT`): 549 unidades, 156 funções cortadas pelos shims, `crt0.c` e `game_dsi.c` substituídos inteiros | `eidos/tools/gametree.py`, `closure.py`, `bootlink.py`, `eidos/tools/bw2_addrmap.py`, `eidos/tools/bw2_boot.py`, `eidos/cmake/bw2.cmake` |
 | 3. ROM: reconhecer Black 2 e White 2 | **feito no instalador**, com `-DEIDOS_FAMILY_BW2` | `eidos/install/game_family.h`, `ndsrom.c`, `setup.c` |
 
 ### Família de jogos
@@ -152,6 +152,18 @@ de `os_exception.c`, `os_context.c`, `os_cache.c` e afins. Ainda ficam de fora d
 (que substituem funções do Black com os nomes do Black), as chaves do heap e do TCBL, e as funções da API de estado
 que vivem nos overlays do Black.
 
+### O configure do Black 2
+
+```sh
+cmake -S eidos -B build-bw2 -DPOKEBW2_ROOT=/caminho/do/pokebw2   # -DEIDOS_BW2_VERSION=b2_us
+```
+
+Com `POKEBW2_ROOT`, o `CMakeLists.txt` inclui o `cmake/bw2.cmake` e para logo depois: o resto do arquivo ainda lê o
+`src/matched` e o `layout/` do aletheia. O `bw2.cmake` roda o `tools/bw2_boot.py`, junta os shims (`sdk/*.c` e
+`stubs/*.c`, menos os `stubs/game_*`) e planeja o boot com o `bootlink.py plan`, como o `cmake/boot.cmake` faz para o
+Black. As listas e o plano ficam em `build-bw2/bw2boot/`. `-DEIDOS_BOOT_ALL_GAME=OFF` semeia só o `main`. Sem
+`POKEBW2_ROOT`, o configure do Black não muda. O CI usa esse configure no passo do plano do BW2.
+
 ## Mapa das referências do Eidos
 
 O Eidos cita funções do Black em três lugares: os arquivos do aletheia listados no `cmake/`, os `stubs/reimpl_<endereço>.c`
@@ -273,9 +285,9 @@ manifesto e o mapa nas revisões fixadas (do aletheia baixa só o `layout/functi
 
 ## Próximos passos
 
-1. **Build:** ligar o `tools/bw2_boot.py` ao `cmake/boot.cmake`, para o configure do CMake aceitar um pokebw2 (hoje
-   ele exige `src/matched`). Dar valores do BW2 às constantes `SDK_*` e levar os `stubs/reimpl_*` aos nomes do BW2.
-   Depois vêm o `bootlink.py generate`, o `ovlink.py` e o `armdata.py`, que ainda leem `layout/` do aletheia.
+1. **Build:** levar o configure do BW2 (`cmake/bw2.cmake`) do plano ao `bootlink.py generate`. Para isso, dar valores
+   do BW2 às constantes `SDK_*` e levar os `stubs/reimpl_*` aos nomes do BW2. Depois vêm o `ovlink.py` e o
+   `armdata.py`, que ainda leem `layout/` do aletheia.
 2. **Extração:** testar `bw_rom_extract` numa ROM de Black 2. É um cartucho NDSi Enhanced: confirmar que a região
    TWL é ignorada e que a FAT/FNT da parte NTR é lida inteira.
 3. **SDK:** listar as funções do SDK que o BW2 chama e que o `sdk/` ainda não tem. Os dois jogos linkam o mesmo
