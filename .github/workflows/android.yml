@@ -134,7 +134,18 @@ jobs:
           nm --defined-only "$linked" | awk '
             $3 == "main" { game = 1 }
             $3 == "bw_boot_link_init" { support = 1 }
-            END { exit !(game && support) }
+            $3 == "MI_Copy48B" { asm_copy = 1 }
+            $3 == "MTX_Identity33_" { asm_mapped = 1 }
+            $3 == "bw_ds_ptr" { memory = 1 }
+            $3 == "bw_panic" { diagnostics = 1 }
+            END { exit !(game && support && asm_copy && asm_mapped && memory && diagnostics) }
+          '
+          asm_objects=../build/bw2/CMakeFiles/eidos_bw2_boot_support.dir
+          matrix_obj=$(find "$asm_objects" -name 'port_func_0207ADC4.c.o' -print -quit)
+          test -n "$matrix_obj"
+          nm --defined-only "$matrix_obj" | awk '
+            $3 == "MTX_Identity33_" { found = 1 }
+            END { exit !found }
           '
           n=$(find ../build/bw2/CMakeFiles/eidos_bw2_boot_game.dir -name '*.o' | wc -l)
           echo "objects: $n"

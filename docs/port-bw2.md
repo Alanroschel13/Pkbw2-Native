@@ -298,10 +298,18 @@ cmake --build build-bw2 --target eidos_bw2_boot_link
 nm -u build-bw2/bw2boot/boot_combined.o
 ```
 
-O objeto ainda depende dos substitutos de assembly, da biblioteca do Eidos e dos overlays. Trata-se de uma
-verificação do link intermediário, sem ROM e sem execução. Na revisão fixada, a geração passou a registrar
-145 stubs abertos e 31 rotinas assembly pendentes. No link parcial x86-64, 209 símbolos externos
-permaneceram por resolver.
+O alvo também incorpora as 50 substituições em C listadas em `boot_asm_subst.txt`, com os mesmos wrappers,
+cabeçalhos gerados e grafias das unidades de suporte. No Linux, o grupo `eidos_bw2_boot_platform` acrescenta
+a memória, a reserva de endereços no host e os diagnósticos do Eidos. O CI verifica que o ELF define
+`MI_Copy48B`, `MTX_Identity33_`, `bw_ds_ptr` e `bw_panic`, além dos pontos de entrada do link anterior.
+
+Na revisão fixada, o PR #19 deixou 209 símbolos externos no link parcial x86-64. As 50 substituições
+reduziram o total a 181. Com memória e diagnósticos, o total ficou em 224, pois essa camada inclui novas
+referências ao host. O gerador passou a usar os nomes do BW2 nas substituições confirmadas pelo mesmo nome
+de SDK. O objeto do substituto exporta `MTX_Identity33_` diretamente, o que o CI verifica. Dos 50 objetos
+incluídos, 45 exportam o nome esperado no plano. A geração ainda registra 138 stubs abertos e 31 rotinas
+assembly pendentes.
+O link intermediário roda sem ROM. Ainda não há executável do jogo.
 
 ## Mapa das referências do Eidos
 
@@ -470,8 +478,9 @@ manifesto e o mapa nas revisões fixadas (do aletheia baixa só o `layout/functi
 
 ## Próximos passos
 
-1. **Build:** adicionar os substitutos de assembly e a biblioteca do Eidos ao link parcial e linkar o módulo. Para isso: as 251 funções `open`, os 31 asm pendentes, as tabelas de IRQ
-   duplicadas e o `armdata.py`, que ainda lê o `layout/` do aletheia. Depois vem o `ovlink.py` (overlays).
+1. **Build:** integrar o restante da biblioteca do Eidos e linkar o módulo. Começar pela camada de IRQ:
+   `OS_IRQTable` e `OSi_IrqCallbackInfo` precisam ter um único dono, mantendo os handlers iniciais e a
+   semântica de reset do BW2. Depois vêm as dependências de FS, `armdata.py` e `ovlink.py`.
 2. **Extração:** testar `bw_rom_extract` numa ROM de Black 2. É um cartucho NDSi Enhanced: confirmar que a região
    TWL é ignorada e que a FAT/FNT da parte NTR é lida inteira.
 3. **SDK:** listar as funções do SDK que o BW2 chama e que o `sdk/` ainda não tem. Os dois jogos linkam o mesmo
