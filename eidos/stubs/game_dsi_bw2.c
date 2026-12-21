@@ -5,8 +5,8 @@
  * stubs/game_app_env.c says why the boot leaves the unit out whole: the port
  * has no wireless unless a Link session is open, and the game must be told
  * so before it starts a wireless session.  The five functions are the same
- * as Black's, one for one, under the names pokebw2 gives them
- * (tools/bw2_names.tsv):
+ * as Black's, one for one, under the names pokebw2's game_dsi.c gives them
+ * (paired by reading both units; tools/bw2_names.tsv holds the first pair):
  *
  *   APP_ENV_IsRunOnTwl                  isRunningOnDSi
  *   APP_ENV_HasParentalControlBits      canPlayerExchangePhotos

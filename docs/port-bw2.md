@@ -29,7 +29,7 @@ git subtree pull --prefix=eidos https://github.com/Project-Holon/eidos.git main 
 | 2. Build: o que o Eidos cita do Black | **medido**: o mapa por nome e a lista do que falta | `eidos/tools/bw2_portmap.py` |
 | 2. Build: parear funções sem o mesmo nome | **195 de 199** nomes pareados e revistos: 108 da primeira tabela (`cmake/` e `reimpl`), 85 grafias `func_` do port e 2 nomes iguais que apontam para outra função; 4 sem par |  `eidos/tools/bw2_namematch.py`, `eidos/tools/bw2_names.tsv` |
 | 2. Build: as unidades do pokebw2 no formato do Eidos | **feito**: as entradas que `tools/gametree.py` dá para o aletheia | `eidos/tools/bw2_gametree.py` |
-| 2. Build: os geradores do Eidos sobre o pokebw2 | **o plano do boot roda com as listas do BW2**: 549 unidades, 136 funções cortadas pelos shims, `crt0.c` e `game_dsi.c` substituídos inteiros | `eidos/tools/gametree.py`, `closure.py`, `bootlink.py`, `eidos/tools/bw2_addrmap.py`, `eidos/tools/bw2_boot.py` |
+| 2. Build: os geradores do Eidos sobre o pokebw2 | **o plano do boot roda com as listas do BW2**: 549 unidades, 156 funções cortadas pelos shims, `crt0.c` e `game_dsi.c` substituídos inteiros | `eidos/tools/gametree.py`, `closure.py`, `bootlink.py`, `eidos/tools/bw2_addrmap.py`, `eidos/tools/bw2_boot.py` |
 | 3. ROM: reconhecer Black 2 e White 2 | **feito no instalador**, com `-DEIDOS_FAMILY_BW2` | `eidos/install/game_family.h`, `ndsrom.c`, `setup.c` |
 
 ### Família de jogos
@@ -136,12 +136,15 @@ O `game_dsi.c` do BW2 é o `app_env.c` do Black, função por função (`APP_ENV
 `stubs/game_crt0.c` serve aos dois, porque só define o `OSi_ReferSymbol` do SDK. O `bootlink.py` aceita como unidade
 substituída qualquer caminho do pokebw2 (no aletheia, só as linhas `src/game/`).
 
-Com essas listas, o plano do BW2 fica assim (o CI roda o mesmo e falha se o `crt0.c` ou o `game_dsi.c` voltarem):
+Como no `cmake/boot.cmake`, as fontes do port entram duas vezes no plano: como shims (o plano corta das unidades do
+pokebw2 o que elas definem, como o `OS_InitException` e os `GX_ResetBankFor*` de `sdk/boot`) e como chamadoras. Com
+essas listas, o plano do BW2 fica assim (o CI roda o mesmo e falha se o `crt0.c` ou o `game_dsi.c` voltarem, ou se
+um nome de `sdk/boot` não for cortado):
 
 | | Só `main` | Com o módulo `main` inteiro |
 |---|---|---|
 | Unidades na closure | 381 | 549 |
-| Funções cortadas porque o port as define | 132 | 136 |
+| Funções cortadas porque o port as define | 152 | 156 |
 | Corpos `asm` (com substituto em `sdk/asm`) | 87 (50) | 90 (51) |
 
 Os 39 `asm` sem substituto que restam são do SDK: 16 de `os_protectionRegion.c`, 4 das chamadas de sistema TWL, e os
