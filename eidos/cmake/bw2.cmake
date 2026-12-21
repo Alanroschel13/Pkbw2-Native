@@ -57,6 +57,7 @@ file(WRITE ${EIDOS_BW2_DIR}/library_matched.txt "")
 # sdk/inline/: C bodies for asm the copy keeps in its unit (tools/gamecut.py,
 # inline_definition); outside the glob above, read by the plan.
 file(GLOB _bw2_inline CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/sdk/inline/*.c)
+file(GLOB _bw2_available_asm CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/sdk/asm/*.c)
 
 message(STATUS "EIDOS_BW2: planning the Black 2 boot (tools/bootlink.py plan)")
 execute_process(
@@ -86,7 +87,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     ${CMAKE_CURRENT_SOURCE_DIR}/tools/closure.py
     ${CMAKE_CURRENT_SOURCE_DIR}/tools/bw2_addrmap.tsv
     ${CMAKE_CURRENT_SOURCE_DIR}/tools/gamecut.py
-    ${_bw2_shims} ${_bw2_inline})
+    ${_bw2_shims} ${_bw2_inline} ${_bw2_available_asm})
 # The port's spellings of game functions are Black's (stubs/reimpl_*, the
 # shims' func_/sub_ names): tools/gamespell.py writes the header that gives
 # them their Black 2 names, as it does for Black's src/game.  The boot's
@@ -186,8 +187,10 @@ add_custom_target(eidos_bw2_boot_copies DEPENDS ${_bw2_copies})
 # implicit declarations, the headers under pokebw2's include directories
 # (closure.included_declarations): both are its inputs.
 file(STRINGS ${EIDOS_BW2_DIR}/port_sources.txt _bw2_port_sources)
+file(STRINGS ${EIDOS_BW2_DIR}/boot_asm_subst.txt _bw2_asm_sources)
+set(_bw2_support_sources ${_bw2_port_sources} ${_bw2_asm_sources})
 set(_bw2_port_wrappers)
-foreach(src IN LISTS _bw2_port_sources)
+foreach(src IN LISTS _bw2_support_sources)
     get_filename_component(_name "${src}" NAME_WE)
     string(REGEX REPLACE "[^A-Za-z0-9_]" "_" _name "port_${_name}")
     set(_hdr ${_bw2_gen}/include/${_name}.h)
@@ -207,7 +210,7 @@ foreach(src IN LISTS _bw2_port_sources)
 endforeach()
 file(GLOB_RECURSE _bw2_pokebw2_headers CONFIGURE_DEPENDS
     ${POKEBW2_ROOT}/include/*.h ${POKEBW2_ROOT}/lib/*/include/*.h)
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_bw2_port_sources})
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_bw2_support_sources})
 add_custom_command(
     OUTPUT ${_bw2_headers} ${_bw2_gen}/boot_link.c ${_bw2_gen}/boot_link_report.txt
     COMMAND ${_bw2_env} ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/bootlink.py generate
@@ -224,7 +227,8 @@ add_custom_command(
             ${CMAKE_CURRENT_SOURCE_DIR}/tools/gamecut.py
             ${CMAKE_CURRENT_SOURCE_DIR}/tools/gametree.py
             ${EIDOS_BW2_DIR}/boot_matched.txt ${EIDOS_GAMESPELL_H}
-            ${_bw2_shims} ${_bw2_port_sources} ${_bw2_pokebw2_headers}
+            ${EIDOS_BW2_DIR}/boot_asm_subst.txt
+            ${_bw2_shims} ${_bw2_support_sources} ${_bw2_pokebw2_headers}
     COMMENT "Generating the Black 2 boot's link headers"
     VERBATIM)
 
@@ -285,8 +289,15 @@ message(STATUS "EIDOS_BW2: ${_bw2_n} pokebw2 units in eidos_bw2_boot_game")
 # An ELF relocatable link catches duplicate definitions across all boot
 # objects while leaving the SDK and overlay references for the full link.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CONFIGURATION_TYPES AND NOT MSVC)
+    # The address space and diagnostics are already host implementations.
+    # Keep them separate from port wrappers and the game-specific SDK state.
+    add_library(eidos_bw2_boot_platform OBJECT
+        sdk/dsmem.c sdk/host_vm.c sdk/panic.c sdk/crash_log.c
+        sdk/plat_crash.c sdk/plat_dir.c sdk/plat_save.c)
+    set_target_properties(eidos_bw2_boot_platform PROPERTIES C_STANDARD 11 C_EXTENSIONS ON)
+    target_compile_definitions(eidos_bw2_boot_platform PRIVATE _DEFAULT_SOURCE)
     set(_bw2_link_objects
-        "$<TARGET_OBJECTS:eidos_bw2_boot_game>;$<TARGET_OBJECTS:eidos_bw2_boot_support>")
+        "$<TARGET_OBJECTS:eidos_bw2_boot_game>;$<TARGET_OBJECTS:eidos_bw2_boot_support>;$<TARGET_OBJECTS:eidos_bw2_boot_platform>")
     set(_bw2_link_inputs ${EIDOS_BW2_DIR}/boot_objects.rsp)
     file(GENERATE OUTPUT ${_bw2_link_inputs}
         CONTENT "\"$<JOIN:${_bw2_link_objects},\"\n\">\"\n")
@@ -297,5 +308,6 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CONFIGURATION_TYPES AND NOT 
         COMMENT "Linking the Black 2 boot objects"
         VERBATIM)
     add_custom_target(eidos_bw2_boot_link DEPENDS ${_bw2_link_output})
-    add_dependencies(eidos_bw2_boot_link eidos_bw2_boot_game eidos_bw2_boot_support)
+    add_dependencies(eidos_bw2_boot_link
+        eidos_bw2_boot_game eidos_bw2_boot_support eidos_bw2_boot_platform)
 endif()

@@ -50,14 +50,14 @@ arquivos `.s` restantes são scripts e animações do jogo (`res/`).
 - `eidos/sdk/inline/`: corpos em C para asm que fica dentro da unidade (ex.: `RtcWaitBusy.c`).
 - `eidos/cmake/msl_renames.cmake`: renomes `MSL_*` da libc do jogo, usados por BW1 e BW2.
 
-## O que já foi feito (PRs #13 a #18)
+## O que já foi feito
 
 1. **#13 e #14:** pares do declared set de mods; endereços do declared set traduzidos para o BW2 (50 slots, 6
    pulados); o `ovlink` busca tipos nos diretórios de include do pokebw2.
 2. **#15:** mecanismo `sdk/inline/` (asm `static` mantido como C na própria unidade).
 3. **#16 e #17:** dados que um shim também define viram `extern` na cópia (`OSi_ThreadInfo`, `OSi_IrqThreadQueue`,
    `cardi_common`). O `bootlink.py generate` do BW2 passou a terminar com rc=0.
-4. **#18** (aberto, CI verde, auditoria em andamento): **as 546 unidades do boot do BW2 compilam.**
+4. **#18** (integrado à main): **as 546 unidades do boot do BW2 compilam.**
    - Alvo CMake `eidos_bw2_boot_game` (biblioteca de objetos), compilado no CI.
    - `bw2_headers.py` gera 1225 cabeçalhos (`constants/`, `text/`, `pms_words.h`, `script_ids.h`).
    - `gamecut`: `static asm` em protótipo perde o `asm`.
@@ -65,6 +65,15 @@ arquivos `.s` restantes são scripts e animações do jogo (`res/`).
      caíram de 4923 para 5.
    - Compila sem erro com gcc 13 (LP64) e com o clang do wasi-sdk 25 (`wasm32`, `-c -O1`).
    - BW1 sem regressão: o `gamecut` dá saída idêntica nos 35088 `.c` do aletheia.
+
+5. **#19** (integrado à main em `3e1f241`): primeiro link ELF relocável do boot no Linux. O parser e o
+   cortador passaram a usar o ramo sem `BUGFIX`, que o compilador de BW2 também usa. O baseline ficou
+   em 209 símbolos externos. Os jobs `bw2-port` e `debug` passaram.
+6. **Branch `bw2/boot-asm`**: o alvo inclui as 50 fontes de `boot_asm_subst.txt`, levando o total a
+   181 externos antes da plataforma. Memória, VM e diagnósticos do Eidos foram adicionados ao link
+   Linux. O ELF inclui `main`, `bw_boot_link_init`, `MI_Copy48B`, `MTX_Identity33_`, `bw_ds_ptr` e
+   `bw_panic`. O total passou a 224 após as novas dependências do host. O link local CMake/Ninja
+   passou com a revisão fixada de pokebw2, sem ROM. O PR #20 (Cost Guard) também está na main.
 
 ## Como reproduzir
 
@@ -78,7 +87,9 @@ cd eidos
 python3 -I -m unittest discover -s tests -p 'test_*.py'          # todos os testes (skipped=7 é normal)
 cmake -S . -B ../build/bw2 -G Ninja -DPOKEBW2_ROOT=$PWD/../build/pokebw2
 cat ../build/bw2/bw2boot/boot_plan.txt                            # o plano do boot
-cmake --build ../build/bw2 --target eidos_bw2_boot_game           # 546 objetos
+cmake --build ../build/bw2 --target eidos_bw2_boot_link -j 8     # Linux, sem ROM
+readelf -h ../build/bw2/bw2boot/boot_combined.o                  # REL
+nm -u ../build/bw2/bw2boot/boot_combined.o                       # dependências restantes
 ```
 
 O `bootlink.py generate`, quando roda fora do CMake, exige a variável de ambiente `EIDOS_SOURCE_TREE=game`. Sem ela,
@@ -95,19 +106,17 @@ Toolchain do wasm (usado no build do BW1 e no futuro módulo BW2):
 
 Em ordem:
 
-1. **Link do módulo BW2.** A biblioteca `eidos` (`sdk/`, `stubs/`, `engine/`) é definida no `CMakeLists.txt` depois
-   do `return()` do BW2, e o código de configuração cita o `ALETHEIA_ROOT` cerca de 155 vezes. Isso inclui fontes
-   "matched" do aletheia em `BW_MATCHED_SOURCES`, e partes do engine (UI e mundo) são do BW1. É preciso separar o que
-   é genérico e montar um `eidos_boot` para o BW2 com:
-   - a biblioteca;
-   - `eidos_bw2_boot_game`;
-   - as 10 fontes do port (`sdk/boot/*.c`, `stubs/game_crt0.c`, `stubs/game_dsi_bw2.c`);
-   - o `bw2gen/boot_link.c`.
-2. **Pendências do `generate`:**
-   - 251 funções `open` (viram stub que aborta se chamado) e 31 asm sem substituto;
-   - unificar `OS_IRQTable` e `OSi_IrqCallbackInfo` do pokebw2 com os do shim (`g_02FE0020`, `g_02150F38`);
-   - `armdata.py`, `ovlink.py` e `sdk/mod_v6.c` ainda usam endereços e o `layout/` do BW1;
-   - `ROM_BLOBS` (programas do DSP) vêm da ROM do jogador.
+1. **IRQ antes de ligar o restante do SDK.** Em `b2_us`, a entrada DTCM `OS_IRQTable` é
+   `0x02FE0020` e a tabela `OSi_IrqCallbackInfo` está em `0x0214C178`. O shim do Eidos ainda tem
+   os nomes `g_02FE0020` e `g_02150F38` do BW1. Escolher uma única implementação de armazenamento
+   para cada tabela de BW2 e testar DMA, NDMA e timers, incluindo a restauração dos handlers no reset.
+   Conferir `sdk/os_interrupt.c` e `lib/nitro/src/os/os_irqTable.c` da revisão fixada antes de ligar
+   o shim. O reset do Eidos zera suas tabelas, enquanto o SDK de BW2 inicializa os handlers por tabela.
+2. **Restante do link.** Usar `nm -u` para reunir os grupos de SDK e host em lotes pequenos. As
+   referências `FS_*`, `OS_*` e os símbolos de overlay são pontos de partida. Integrar a biblioteca
+   da plataforma ao alvo do módulo e resolver dependências de `armdata.py`, `ovlink.py` e
+   `sdk/mod_v6.c`, ainda ligados ao layout do BW1. O relatório registra 145 stubs abertos e
+   31 rotinas assembly pendentes. Os dados necessários para executar vêm da ROM local.
 3. **Overlays:** as 1225 unidades `ovNNN` via `ovlink.py`.
 4. **APK:** levar o módulo ao `eidos/android/build.py` e publicar o APK do BW2 como artefato do CI.
 5. **Teste com ROM real:** só o dono tem a ROM. Validar `bw_rom_extract` num cartucho NDSi Enhanced (a região TWL
