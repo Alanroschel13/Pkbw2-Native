@@ -1,0 +1,7 @@
+{
+  "name": "cost-guard",
+  "version": "1.0.0",
+  "description": "Análise de custo do uso de IA: mede tokens, cache e compactações nos transcripts do Claude Code, recomenda modelo e esforço por tipo de tarefa e estima o consumo.",
+  "author": { "name": "Cost Guard" },
+  "keywords": ["cost", "tokens", "usage", "model", "effort", "compaction"]
+}

@@ -1,0 +1,19 @@
+{
+  "name": "pkbw2-native",
+  "description": "Plugins do projeto Pkbw2-Native: Android Squad e Cost Guard.",
+  "owner": {
+    "name": "Alanroschel13"
+  },
+  "plugins": [
+    {
+      "name": "android-squad",
+      "source": "./plugins/android-squad",
+      "description": "Orquestrador de engenharia Android com especialistas sob demanda e auditor."
+    },
+    {
+      "name": "cost-guard",
+      "source": "./plugins/cost-guard",
+      "description": "Análise de custo do uso de IA: tokens, cache, compactações e recomendação de modelo e esforço."
+    }
+  ]
+}
