@@ -847,6 +847,7 @@ def plan_game(args, idx, sources, seeds, unlisted, library, shims, shim_addrs, s
                     if a is not None:
                         asm_by_addr.setdefault(a, path.replace("\\", "/"))
     cuts, compile_list, asm_rows, subst = [], [], [], set()
+    data_cut = []
     ncut = 0
     # The declared rows whose own unit calls them (docs/mod-interface.md,
     # section 2): a call inside the unit that defines the function binds by
@@ -884,6 +885,16 @@ def plan_game(args, idx, sources, seeds, unlisted, library, shims, shim_addrs, s
                 else:
                     asm_rows.append("%s replaced-by %s %s" % (source, name, repl))
                     subst.add(repl)
+        if getattr(idx, "addr_map", None) is not None:
+            # pokebw2: an object the unit defines and a shim defines too
+            # (OSi_ThreadInfo, sdk/os_thread.c): the shim's is the port's
+            # state, so the copy declares it extern (gamecut.extern_data).
+            # Black's src/game units leave such objects to the image's
+            # g_ names, so its plan never meets one.
+            for name in sorted(gamecut.data_definitions(text)):
+                if name in shims.defines and name not in drop:
+                    drop.append(name)
+                    data_cut.append("%s %s" % (source, name))
         for path in (move_declared_calls(args, idx, source, full, text, drop,
                                          declared)
                      if getattr(args, "mod_moves", False) else []):
@@ -899,7 +910,9 @@ def plan_game(args, idx, sources, seeds, unlisted, library, shims, shim_addrs, s
     write_if_changed(os.path.join(out, "boot_asm_subst.txt"), "".join(p + "\n" for p in sorted(subst)))
     lines = [
         "closure from %d seeds: %d src/game translation units" % (len(seeds), len(sources)),
-        "  functions cut because the port defines them: %d (boot_cuts.txt)" % ncut,
+        "  functions cut because the port defines them: %d (boot_cuts.txt)%s"
+        % (ncut - len(data_cut),
+           "; objects a shim defines, declared extern: %d" % len(data_cut) if data_cut else ""),
         "  mwcc asm bodies cut: %d (%d with an sdk/asm replacement)%s"
         % (sum(1 for r in asm_rows if " inline " not in r),
            sum(1 for r in asm_rows if " replaced-by " in r or " in-library " in r),
