@@ -211,6 +211,14 @@ def compiled_tree_addresses(root, tree_files):
 # the map
 # ---------------------------------------------------------------------------
 
+# Black 2 (pokebw2): port shims that are the port's copy of the game's
+# function although they call other game functions, which the stand-in
+# check below reads as standing in for another one.  sdk/pxi.c's
+# func_020884A4 is PXI_InitFifo with the ARM7's side stepped in its loop
+# (it calls OS_DisableInterrupts and OS_RestoreInterrupts).
+BLACK2_SHIM_COPIES = frozenset({"func_020884A4"})
+
+
 def port_copies(sources, definer, pairs, game_at, game_names, compiled,
                  own_files, sdk_names, addr_of=None):
     """The port's own copies of a game function: {old spelling: tree name}.
@@ -249,6 +257,9 @@ def port_copies(sources, definer, pairs, game_at, game_names, compiled,
             continue        # the tree defines it under that name
         if addr in compiled:
             continue        # the tree's own file provides the name
+        if addr_of is not None and name in BLACK2_SHIM_COPIES:
+            rows.setdefault(addr, []).append((name, target, path))
+            continue        # Black 2: a shim the checks below misread
         calls = set(IDENT_CALL.findall(sources[path]))
         if target in calls:
             continue        # a forwarder to the tree's name: it keeps its own
@@ -359,6 +370,7 @@ def fingerprint(root, dirs):
                  os.path.join(here, "bw2_addrmap.tsv"), os.path.join(here, "bw2_names.tsv"),
                  os.path.join(here, "bw2_addrmap.py"), os.path.join(here, "bw2_portmap.py"),
                  os.path.join(here, "bw2_manifest.py"), os.path.join(here, "bw2_gametree.py"),
+                 os.path.join(here, "bw2_platform.txt"),
                  os.path.join(here, "closure.py")):
         if os.path.exists(path):
             with open(path, "rb") as fh:
@@ -467,9 +479,16 @@ def main():
     compiled = {} if addr_of else compiled_tree_addresses(a.root, tree_files)
     sdk_names = (black2_sdk if addr_of
                  else set(gametree._symbol_table(a.root, "layout/symbols_sdk.txt")))
+    own = shims | boot_sources
+    if addr_of:
+        # Black 2's link compiles the port sources tools/bw2_platform.txt
+        # lists (sdk/pxi.c among them): its shims are the port's copies too
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                               "bw2_platform.txt"), encoding="utf-8") as fh:
+            own = own | {l.strip() for l in fh if l.strip() and not l.startswith("#")}
     for name, target in port_copies(sources, definer, pairs, game_at,
                                     game_names, compiled,
-                                    shims | boot_sources, sdk_names, addr_of).items():
+                                    own, sdk_names, addr_of).items():
         if target != name and name not in game_names:
             pairs[name] = target
     # These lists replace matched sources at a different pointer width.

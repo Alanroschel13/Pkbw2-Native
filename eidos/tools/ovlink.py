@@ -2334,6 +2334,14 @@ class Link:
                     if rg == ov.tag:
                         st.at.setdefault(ad, n)
 
+    def pokebw2_link_constants(self):
+        """The link constants a pokebw2 file names, sorted (cached)."""
+        if getattr(self, "_lcs", None) is None:
+            import bootlink
+            lcs = closure.pokebw2_link_constants(self.al.root, self.al.version)
+            self._lcs = sorted(bootlink.used_link_constants(lcs, self.al.root))
+        return self._lcs
+
     def header_refs(self, sc, refs):
         """The names a unit uses that only its headers declare (pokebw2)."""
         inc = closure.included_declarations(
@@ -3161,6 +3169,16 @@ def write_overlay_header(link, st, path):
             e = st.data[n]
             lines.append("#define %s (*bw_dsref_%s_%s)   /* %s %s */"
                          % (n, ov.tag, n, hx(e["addr"]), e["section"]))
+    if link.al.CONFIG_INDEX:
+        # pokebw2's linker symbols whose address is their value, as the boot
+        # reads them (tools/bootlink.py: every pokebw2 unit's header names
+        # all of them, `#define X (*bw_lc_X)`, and the boot link defines
+        # each bw_lc_X)
+        lcs = link.pokebw2_link_constants()
+        if lcs:
+            lines += ["", "/* Link constants: read through the boot's bw_lc_ pointers. */"]
+            for n in lcs:
+                lines.append("#define %s (*bw_lc_%s)" % (n, n))
     lines += ["", "#endif", ""]
     write_if_changed(path, "\n".join(lines))
 
