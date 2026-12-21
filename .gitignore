@@ -5,3 +5,7 @@ local.properties
 *.nds
 *.sav
 **/.cxx/
+
+# Cost Guard: logs locais dos hooks
+.claude/session-log.md
+.claude/compaction-logs/
