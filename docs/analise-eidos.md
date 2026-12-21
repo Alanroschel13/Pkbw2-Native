@@ -58,7 +58,7 @@ Medido no código do Eidos e nos dois decomps:
 | `host/` (wasm2c, fibers, WASI, GL ES) | 11 mil linhas, 0 referências a endereços do jogo | **direto** |
 | `engine/platform`, `engine/boot` | 4 de 38 e 3 de 17 arquivos acoplados | quase direto |
 | `engine/g2d`, `g3d`, `audio` | hardware do DS, mas 22 de 28 arquivos citam endereços ou overlays do BW1 | adaptar os pontos de contato |
-| `sdk/` + `sdk/arm7` | 149 mil linhas, a maioria acoplada | NitroSDK é comum. O BW2 usa o **TWL-SDK** (híbrido DSi): faltam as funções dele |
+| `sdk/` + `sdk/arm7` | 149 mil linhas, a maioria acoplada | o SDK é o mesmo: os dois jogos linkam o TWL-SDK híbrido (`layout/symbols_sdk.json` do aletheia: `Rom/TWL.HYB`; correção de 2026-12-21). Faltam as funções que só o BW2 chama |
 | `stubs/` | 38 `reimpl_<endereço BW1>` + 119 `patch_ovNNN_*` | **refazer**: endereços e overlays são do BW1 |
 | `engine/ui`, `engine/world` | 43 de 54 e 8 de 20 arquivos acoplados; câmeras de ~150 locais do BW1 | refazer depois. São features, não são necessários para jogar |
 | `install/ndsrom.c` | tabela de SHA-1 e extração do BW1 | trocar pelos SHA-1 que já estão em `Edition.java` |
