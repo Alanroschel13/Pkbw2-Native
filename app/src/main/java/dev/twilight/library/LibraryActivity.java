@@ -193,7 +193,7 @@ public final class LibraryActivity extends Activity {
     private String nativeAccessMessage(NativeRomAccess.Result access) {
         switch (access) {
             case READABLE:
-                return "Leitura nativa confirmada.";
+                return "Leitura nativa confirmada, incluindo o primeiro arquivo interno da ROM.";
             case INVALID_LAYOUT:
                 return "O leitor nativo encontrou uma estrutura de arquivo incompatível.";
             case LIBRARY_UNAVAILABLE:

@@ -4,7 +4,7 @@ Protótipo de launcher Android inspirado na arquitetura do Eidos, com biblioteca
 
 Esta versão identifica as duas revisões USA/Europe de referência listadas pelo [pokebw2](https://github.com/fuddlesworth/pokebw2). A seleção usa o seletor de documentos do Android. O app lê o arquivo localmente e mantém o acesso concedido pelo usuário. Remover uma edição da biblioteca preserva o arquivo original.
 
-Ao importar uma ROM compatível, o launcher verifica pelo JNI se o leitor C++ consegue acessar o cabeçalho e os limites das imagens ARM9 e ARM7. O arquivo original permanece em modo de leitura. Se o provedor não permitir acesso por posição, tente selecionar uma cópia local.
+Ao importar uma ROM compatível, o launcher verifica pelo JNI se o leitor C++ consegue acessar o cabeçalho, os limites das imagens ARM9 e ARM7 e o primeiro arquivo interno da ROM. O leitor expõe leitura por ID NitroFS, com limites por entrada da tabela FAT. O arquivo original permanece em modo de leitura. Se o provedor não permitir acesso por posição, tente selecionar uma cópia local.
 
 A execução dos jogos depende de uma integração futura com um motor nativo compatível. O leitor nativo verifica o acesso ao arquivo, sem iniciar o jogo.
 
