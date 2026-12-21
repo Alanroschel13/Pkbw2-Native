@@ -322,6 +322,25 @@ dois lados: metade tinha par errado de mesma forma (`POKE_TOOL_RecoverAllPP` →
 `GAME_DATA_LoadFromSave` → `GameData_LoadBackup` é `static` no BW2; o `generate` vai dizer se o slot aceita isso. As
 linhas dos overlays (251) ficam para quando o `ovlink.py` ler o pokebw2: os overlays do BW2 são outros.
 
+#### Os slots no BW2
+
+O `bw2_addrmap.py` também traduz os endereços das linhas `arm9` do declared set (56 linhas a mais em
+`tools/bw2_addrmap.tsv`). No pokebw2, o `bootlink.py` lê essas linhas pelo endereço do BW2 e mantém o nome e os
+eventos do arquivo, que são o que o mod declara: `SAVE_CONTROL_StartSave` em `0x02007150` vira o slot de
+`SaveControl_StartSave` em `0x020073AC`, com o evento `save.begin`. As 251 linhas dos overlays ficam fora da tabela
+por enquanto, e o relatório conta quantas. No BW1 nada muda.
+
+Com isso, o `generate` emite 32 slots (15 com evento) e pula 24. Os pulos são avisos, não param o link:
+
+| Motivo | Linhas |
+|---|---|
+| o protótipo não normaliza (tipos do pokebw2: `BattleSetup_Create`, `PokemonParty_*`, `WM_*`) | 18 |
+| nada no link define o nome (`GameData_LoadBackup` estático, `DWCi_Init`, `WmReceiveFifo`...) | 6 |
+
+No BW2, o slot leva o endereço do BW2 no nome (`bw_slot_arm9_020073AC`). O `ovlink.py`, o `armdata.py` e o
+`sdk/mod_v6.c` (que tem fixo `bw_slot_arm9_0200C248`, o `MISC_SetBadge` do BW1) ainda usam os endereços do Black.
+Quando eles passarem a ler o pokebw2, esses endereços também precisam passar pelo `declared_rows`.
+
 Para marcar um par, troque `review` para `ok` ou `wrong`. Um par achado à mão entra com `verdict` = `manual` e
 `review` = `ok`. Rodar a ferramenta de novo mantém as revisões dos pares que não mudaram e as linhas `manual`, e o
 `bw2_portmap.py` ignora os `wrong`. Uma linha `manual` também fica quando o nome não está entre os procurados, para

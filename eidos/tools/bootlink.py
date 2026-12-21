@@ -854,7 +854,7 @@ def plan_game(args, idx, sources, seeds, unlisted, library, shims, shim_addrs, s
     # unit and put in a unit of its own, and the unit's calls reach the slot
     # like every other caller's do.
     declared = {}
-    for addr, dname, _region, _events in read_declared_set("arm9"):
+    for addr, dname, _region, _events in declared_rows(idx, "arm9")[0]:
         declared.setdefault(dname, addr)
     for source in sorted(sources):
         if source in getattr(args, "game_excluded", ()):
@@ -1008,6 +1008,29 @@ def read_declared_set(region=None):
                 events = [e.strip() for e in parts[3].split(",") if e.strip()]
             rows.append((int(parts[0], 16), parts[1], parts[2], events))
     return rows
+
+
+def declared_rows(idx, region=None):
+    """read_declared_set(region), in the address space of the link.  On a
+    pokebw2 checkout (closure.py, Index.addr_map) the file's addresses are
+    Black ones: an arm9 row takes its Black 2 address from
+    tools/bw2_addrmap.tsv and keeps its name and its events, which are what a
+    mod states; a row the table does not translate is returned in the second
+    list, and so are the overlay rows, which tools/ovlink.py does not place
+    on Black 2 yet.  Elsewhere the rows are the file's and the second list is
+    empty."""
+    rows = read_declared_set(region)
+    addr_map = getattr(idx, "addr_map", None)
+    if addr_map is None:
+        return rows, []
+    kept, dropped = [], []
+    for addr, dname, reg, events in rows:
+        target = addr_map.get(addr) if reg == "arm9" else None
+        if target is None:
+            dropped.append((addr, dname, reg, events))
+        else:
+            kept.append((target, dname, reg, events))
+    return kept, dropped
 
 
 # The regions of the declared set (sdk/mod_slot.h): the ARM9's static
@@ -1181,7 +1204,14 @@ def generate(args):
     arm9_slots = {}            # address -> slot dict
     slot_skipped = []          # (declared name, address, why)
     slot_notes = []            # (declared name, address, note)
-    for addr, dname, _region, events in read_declared_set("arm9"):
+    declared_here, declared_away = declared_rows(idx)
+    for addr, dname, region, _events in declared_away:
+        if region == "arm9":
+            slot_skipped.append((dname, addr, "tools/bw2_addrmap.tsv has no "
+                                 "Black 2 address for it"))
+    for addr, dname, region, events in declared_here:
+        if region != "arm9":
+            continue
         oname = func_at.get(addr)
         if oname is None and dname in defined:
             # A unit's member whose spelling is not func_/sub_ and not in the
@@ -1221,7 +1251,7 @@ def generate(args):
     # loads, but the address is declared either way.
     declared = []              # (region value, region expression, address)
     declared_unknown = []      # (name, address, region token)
-    for addr, dname, region, events in read_declared_set():
+    for addr, dname, region, events in declared_here:
         expr, value = region_expr(region)
         if expr is None:
             declared_unknown.append((dname, addr, region))
@@ -1236,7 +1266,7 @@ def generate(args):
     # this link carries; the overlays' rows publish their own, from
     # tools/ovlink.py, when the overlay is compiled in.
     proto_rows = []            # (region expression, address, name, prototype)
-    for addr, dname, region, events in read_declared_set():
+    for addr, dname, region, events in declared_here:
         expr, value = region_expr(region)
         if expr is None:
             continue
@@ -1541,10 +1571,13 @@ def generate(args):
               % (len(arm9_slots),
                  sum(1 for s in arm9_slots.values() if s["events"]),
                  len(slot_skipped)),
-              "declared set: %d rows in the table (%d arm9, %d overlay)"
+              "declared set: %d rows in the table (%d arm9, %d overlay)%s"
               % (len(declared),
                  sum(1 for row in declared if row[0] == ARM9_REGION),
-                 sum(1 for row in declared if row[0] != ARM9_REGION))]
+                 sum(1 for row in declared if row[0] != ARM9_REGION),
+                 "; %d overlay rows left out (no Black 2 overlay link yet)"
+                 % sum(1 for row in declared_away if row[2] != "arm9")
+                 if declared_away else "")]
     for name, a, b in dups:
         report.append("DUPLICATE %s: %s and %s" % (name, a, b))
     report.append("")

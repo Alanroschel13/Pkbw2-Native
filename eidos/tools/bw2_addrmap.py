@@ -11,7 +11,7 @@ translated: Black address -> the function aletheia names there -> the same
 name in pokebw2, or its pair in tools/bw2_names.tsv -> its Black 2 address.
 
 This tool writes that table for every static-module address (ARM9, its TWL
-part, ITCM) spelled in sdk/ and stubs/:
+part, ITCM) spelled in sdk/ and stubs/, and for every arm9 row of mod/declared_set.txt:
 
     bw1_addr  bw1_name  status  bw2_name  bw2_module  bw2_addr
 
@@ -54,6 +54,19 @@ def port_addresses(eidos: Path) -> list[int]:
             if path.suffix in (".c", ".h", ".inc") and path.is_file():
                 text = path.read_text(encoding="utf-8", errors="replace")
                 found.update(int("0" + m, 16) for m in ADDR_SPELLING.findall(text))
+    return sorted(found)
+
+
+def declared_addresses(eidos: Path) -> list[int]:
+    """The arm9 rows of mod/declared_set.txt, sorted: tools/bootlink.py gives
+    each a slot, and on pokebw2 it finds the row's Black 2 address here."""
+    path = eidos / "mod" / "declared_set.txt"
+    found = set()
+    if path.is_file():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            parts = [p.strip() for p in line.split("#", 1)[0].split("\t")]
+            if len(parts) >= 3 and parts[0].startswith("0x") and parts[2] == "arm9":
+                found.add(int(parts[0], 16))
     return sorted(found)
 
 
@@ -126,7 +139,7 @@ def main(argv: list[str]) -> int:
     except bw2_manifest.LayoutError as error:
         print(f"bw2_addrmap: {error}", file=sys.stderr)
         return 1
-    rows = build(port_addresses(args.eidos), bw1, bw2, names)
+    rows = build(sorted(set(port_addresses(args.eidos)) | set(declared_addresses(args.eidos))), bw1, bw2, names)
     if args.output:
         write_table(args.output, rows)
     counts: dict[str, int] = {}
