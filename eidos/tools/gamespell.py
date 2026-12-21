@@ -353,8 +353,13 @@ def fingerprint(root, dirs):
                                           st.st_size, st.st_mtime_ns))
                          .encode("utf-8", "surrogatepass"))
     here = os.path.dirname(os.path.abspath(__file__))
+    if gametree.is_pokebw2(root):
+        h.update(("version=%s" % os.environ.get("EIDOS_BW2_VERSION", "b2_us")).encode("ascii"))
     for path in (EXTRA_FILE, os.path.abspath(__file__),
-                 os.path.join(here, "bw2_addrmap.tsv"), os.path.join(here, "bw2_names.tsv")):
+                 os.path.join(here, "bw2_addrmap.tsv"), os.path.join(here, "bw2_names.tsv"),
+                 os.path.join(here, "bw2_addrmap.py"), os.path.join(here, "bw2_portmap.py"),
+                 os.path.join(here, "bw2_manifest.py"), os.path.join(here, "bw2_gametree.py"),
+                 os.path.join(here, "closure.py")):
         if os.path.exists(path):
             with open(path, "rb") as fh:
                 h.update(fh.read())
@@ -441,12 +446,15 @@ def main():
                 if len(parts) == 2:
                     old.setdefault(parts[0], int(parts[1], 16))
     pairs = {}
+    untranslated = []
     for name in sorted(used - defined - game_names):
         m = ADDR.match(name)
         if not m and not re.search(r"[A-Z]|^_", name):
             continue        # memset, close: a C library or local's word
         if m:
             addr = addr_of(name) if addr_of else int(m.group(1), 16)
+            if addr is None:
+                untranslated.append(name)
         else:
             addr = old.get(name)
         target = game_at.get(addr) if addr is not None else None
@@ -493,6 +501,12 @@ def main():
     with open(a.out + ".inputs", "w", encoding="utf-8") as fh:
         fh.write(stamp + "\n")
     print("gamespell.py: %d spellings" % len(lines))
+    if untranslated:
+        # pokebw2: Black addresses tools/bw2_addrmap.tsv has no row for (it
+        # covers sdk/ and stubs/); these keep Black's spelling
+        print("gamespell.py: %d Black spellings with no Black 2 address, kept: %s"
+              % (len(untranslated), " ".join(untranslated[:8])
+                 + (" ..." if len(untranslated) > 8 else "")))
 
 
 if __name__ == "__main__":

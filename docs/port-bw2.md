@@ -96,8 +96,8 @@ conferidos com `cmp`.
    mesmo nome ou par da `bw2_names.tsv` no pokebw2, e endereço no Black 2. São 451 endereços, e 443 caem num módulo
    estático do BW2 (282 pelo mesmo nome, 162 pela tabela de nomes). Ficam de fora 1 nome sem par e 6 endereços que o
    aletheia não lista. O `closure.py` usa a tabela, e o
-   `bootlink.py` deixa de escrever o endereço do BW2 como `func_`. Os 50 nomes `func_`/`sub_` que o próprio
-   pokebw2 mantém (como `func_02005420`, que um shim também escreve) são lidos como endereços do BW2, sem tradução.
+   `bootlink.py` deixa de escrever o endereço do BW2 como `func_`. Os 382 nomes `func_`/`sub_` que o próprio
+   pokebw2 mantém (50 no `main` e 332 no `ltd_autoload_0`; um deles é o `func_02005420`, que um shim também escreve) são lidos como endereços do BW2, sem tradução.
    A tabela vale para o `b2_us`; com outra versão em `EIDOS_BW2_VERSION`, o `closure.py` para com erro.
 
 ```sh
@@ -193,8 +193,9 @@ O código do port (os `stubs/reimpl_*`, os shims, `tests/`, `demo/`) chama e def
 Black: `sub_02030734`, `TCBL_PopFreeTask`. No Black, o `tools/gamespell.py` escreve um cabeçalho de `#define` que leva
 essas grafias aos nomes do `src/game`. No pokebw2, ele faz o mesmo com os nomes do BW2:
 
-- uma grafia `func_`/`sub_` é um endereço do Black, traduzido pela `tools/bw2_addrmap.tsv` (os 50 nomes `func_` que o
-  próprio pokebw2 mantém são lidos como endereços do BW2);
+- uma grafia `func_`/`sub_` é um endereço do Black, traduzido pela `tools/bw2_addrmap.tsv` (os 382 nomes `func_`/`sub_` que o
+  próprio pokebw2 mantém são lidos como endereços do BW2). A tabela cobre `sdk/` e `stubs/`: as 68 grafias de
+  `tests/`, `demo/` e `engine/platform` sem linha ficam com o nome do Black, e a ferramenta as lista;
 - um nome descritivo é pareado pela `tools/bw2_names.tsv` (só linhas revistas; um `static` qualificado com `@` fica
   de fora);
 - o que conta como SDK (para decidir se uma cópia do port representa outra função) são as funções das unidades em

@@ -118,8 +118,15 @@ class BuildOnPokebw2Test(unittest.TestCase):
         self.assertEqual(addr_of("func_02030F04"), table[0x02030F04])
         self.assertIsNone(addr_of("func_0DEADBEE"))
         self.assertIsNone(addr_of("FuncA"))
-        # no pair of the name table is defined in this small checkout
+        # no pair of the name table is defined in this small checkout ...
         self.assertNotIn("TCBL_PopFreeTask", old)
+        # ... until Black 2's name for it is: the pair gives its address
+        sym = self.root / "config/b2_us/arm9/symbols.txt"
+        sym.write_text(sym.read_text(encoding="utf-8")
+                       + "GFL_TCBExManagerGetReadyTask kind:function(thumb,size=0x10) addr:0x02004190\n",
+                       encoding="utf-8")
+        _addr_of, old = gamespell.black2_readers(str(self.root), "b2_us")
+        self.assertEqual(old["TCBL_PopFreeTask"], 0x02004190)
         with self.assertRaises(SystemExit):
             gamespell.black2_readers(str(self.root), "w2_us")
 
