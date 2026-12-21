@@ -147,6 +147,17 @@ jobs:
             $3 == "MTX_Identity33_" { found = 1 }
             END { exit !found }
           '
+          # One storage for the interrupt tables (sdk/os.h): the port's
+          # sdk/bw2/os_irq_tables.c defines OS_IRQTable and OSi_IrqCallbackInfo,
+          # and the copy of pokebw2's os_irqTable.c only declares them.
+          irq_obj=$(find ../build/bw2/CMakeFiles/eidos_bw2_boot_platform.dir -name 'os_irq_tables.c.o' -print -quit)
+          test -n "$irq_obj"
+          for name in OS_IRQTable OSi_IrqCallbackInfo; do
+            nm --defined-only "$irq_obj" | awk -v n="$name" '$3 == n { f = 1 } END { exit !f }' \
+              || { echo "$name is not the port's"; exit 1; }
+            test "$(nm --defined-only "$linked" | awk -v n="$name" '$3 == n' | wc -l)" -eq 1 \
+              || { echo "$name defined more than once"; exit 1; }
+          done
           n=$(find ../build/bw2/CMakeFiles/eidos_bw2_boot_game.dir -name '*.o' | wc -l)
           echo "objects: $n"
           test "$n" -ge 500 || { echo "too few Black 2 objects: $n"; exit 1; }

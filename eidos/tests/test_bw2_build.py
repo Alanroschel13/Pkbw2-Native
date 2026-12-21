@@ -280,6 +280,30 @@ class InlineAsmTest(unittest.TestCase):
         self.assertEqual(out.count("\n"), text.count("\n"))
 
 
+class Bw2OnlySourcesTest(unittest.TestCase):
+    """Black's generators read sdk/*.c with both branches of every #ifdef: a
+    definition there under pokebw2's names would stop Black's units binding
+    them to the image (tools/armdata.py).  Black 2's own storage lives in
+    sdk/bw2/, which Black never reads."""
+
+    BW2_NAMES = ("OS_IRQTable", "OSi_IrqCallbackInfo")
+
+    def test_bw2_names_are_not_defined_in_shared_sources(self):
+        import re
+        sdk = TOOLS.parent / "sdk"
+        for path in sorted(sdk.glob("*.c")):
+            text = path.read_text(encoding="latin-1")
+            for name in self.BW2_NAMES:
+                self.assertIsNone(
+                    re.search(r"^[A-Za-z_][\w \t*]*\b%s\s*\[" % name, text, re.M),
+                    "%s defines %s: move it to sdk/bw2/" % (path.name, name))
+
+    def test_bw2_storage_defines_them(self):
+        text = (TOOLS.parent / "sdk" / "bw2" / "os_irq_tables.c").read_text(encoding="utf-8")
+        for name in self.BW2_NAMES:
+            self.assertIn(name + "[", text)
+
+
 class IncludedDeclarationsTest(unittest.TestCase):
     """closure.included_declarations: `#include <...>` is followed only
     through the build's include directories (pokebw2's own libc headers)."""

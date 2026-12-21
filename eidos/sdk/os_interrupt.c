@@ -76,8 +76,12 @@ u32  OS_RestoreInterrupts(u32 state);
 /* The tables (os_interrupt.o, os_irqtable.o, os_irqhandler.o data)    */
 /* ------------------------------------------------------------------ */
 
+/* Black 2 defines the two tables under pokebw2's names in
+ * sdk/bw2/os_irq_tables.c (sdk/os.h spells these as those). */
+#ifndef EIDOS_FAMILY_BW2
 OSIrqFunction     g_02FE0020[BW_OS_IRQ_TABLE_MAX];   /* OS_IRQTable          */
 OSIrqCallbackInfo g_02150F38[BW_OS_IRQ_CALLBACKS];   /* OSi_IrqCallbackInfo  */
+#endif
 OSThreadQueue     OSi_IrqThreadQueue;
 
 /* ------------------------------------------------------------------ */
