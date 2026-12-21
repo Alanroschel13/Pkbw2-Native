@@ -141,7 +141,7 @@ jobs:
           cmake --build ../build/bw2 --target eidos_bw2_boot_link -j "$(nproc)"
           linked=../build/bw2/bw2boot/boot_combined.o
           nm --defined-only "$linked" | awk '
-            $3 == "main" { game = 1 }
+            $3 == "NitroMain" { game = 1 }     # game_main.c's main (cmake/bw2.cmake)
             $3 == "bw_boot_link_init" { support = 1 }
             $3 == "MI_Copy48B" { asm_copy = 1 }
             $3 == "MTX_Identity33_" { asm_mapped = 1 }
