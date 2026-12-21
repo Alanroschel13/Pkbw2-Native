@@ -191,6 +191,49 @@ class BuildOnPokebw2Test(unittest.TestCase):
         self.assertNotIn("func_02004100", bootlink.defined_names(self.idx, "src/c.c"))
 
 
+    def test_declared_rows_take_black2_addresses(self):
+        path = self.root / "declared_set.txt"
+        path.write_text("# address\tname\tregion\tevents\n"
+                        "0x02099999\tVICTIM_Hook\tarm9\tsave.begin\n"
+                        "0x02088888\tNOT_Mapped\tarm9\n"
+                        "0x021D0000\tOV_Hook\tov010\n", encoding="utf-8")
+        saved = bootlink.DECLARED_SET
+        bootlink.DECLARED_SET = str(path)
+        try:
+            kept, dropped = bootlink.declared_rows(self.idx)
+            self.assertEqual(kept, [(0x02004100, "VICTIM_Hook", "arm9", ["save.begin"])])
+            self.assertEqual([row[1] for row in dropped], ["NOT_Mapped", "OV_Hook"])
+            # Black: the file's own rows, nothing left out
+            self.idx.addr_map = None
+            kept, dropped = bootlink.declared_rows(self.idx, "arm9")
+            self.assertEqual([row[0] for row in kept], [0x02099999, 0x02088888])
+            self.assertEqual(dropped, [])
+        finally:
+            bootlink.DECLARED_SET = saved
+
+
+    def test_prototype_reads_types_from_include_dirs(self):
+        import ovlink
+        (self.root / "include" / "gfl").mkdir(parents=True)
+        (self.root / "include" / "gfl" / "heap.h").write_text(
+            "typedef unsigned short u16;\ntypedef u16 HeapID;\n", encoding="utf-8")
+        unit = self.root / "src" / "setup.c"
+        unit.write_text('#include "gfl/heap.h"\n\nvoid *Setup_Create(HeapID heapId) {\n    return 0;\n}\n',
+                        encoding="utf-8")
+        saved = list(ovlink.INCLUDE_DIRS)
+        try:
+            ovlink.INCLUDE_DIRS[:] = []
+            ovlink._INC_TYPEDEFS.clear()
+            self.assertIsNone(bootlink.definition_signature(str(unit), "Setup_Create"))
+            ovlink.INCLUDE_DIRS[:] = [str(self.root / "include")]
+            ovlink._INC_TYPEDEFS.clear()
+            self.assertEqual(bootlink.definition_signature(str(unit), "Setup_Create"),
+                             ("void *", ("unsigned short",)))
+        finally:
+            ovlink.INCLUDE_DIRS[:] = saved
+            ovlink._INC_TYPEDEFS.clear()
+
+
 class AddrmapTest(unittest.TestCase):
     BW1 = {("arm9", 0x02010000): {"region": "arm9", "addr": 0x02010000, "name": "OS_Same", "file": "x.c"},
            ("arm9", 0x02010100): {"region": "arm9", "addr": 0x02010100, "name": "GAME_Old", "file": "y.c"},
@@ -225,6 +268,13 @@ class AddrmapTest(unittest.TestCase):
         # sdk/asm/func_0207ADC4.c is MTX_Identity33_; it moved on Black 2
         self.assertIn(0x0207ADC4, table)
         self.assertNotEqual(table[0x0207ADC4], 0x0207ADC4)
+
+
+    def test_kept_table_covers_the_declared_set(self):
+        table = bw2_addrmap.read_table(TOOLS / "bw2_addrmap.tsv")
+        declared = bw2_addrmap.declared_addresses(TOOLS.parent)
+        self.assertGreater(len(declared), 50)
+        self.assertEqual([hex(a) for a in declared if a not in table], [])
 
 
 if __name__ == "__main__":

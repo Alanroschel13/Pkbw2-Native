@@ -260,6 +260,25 @@ _SCANS = alcache.ParseCache("ovlink-scan", [os.path.abspath(__file__), armdata._
 
 _INCLUDE_RE = re.compile(r'^[ 	]*#[ 	]*include[ 	]+"([^"]+)"', re.M)
 _INC_TYPEDEFS = {}
+# The build's include directories, searched after the including file's own
+# directory, as the compiler does for `"..."`.  aletheia's src/game keeps
+# its headers beside the units and leaves this empty; a pokebw2 checkout
+# keeps them under include/ and lib/*/include (tools/bootlink.py sets it
+# from closure.py's Index.include_dirs).
+INCLUDE_DIRS = []
+
+
+def _include_path(path, inc):
+    """The header a quoted `#include inc` in `path` reads: the first of the
+    file's own directory and INCLUDE_DIRS that has it, else the first."""
+    first = os.path.normcase(os.path.normpath(os.path.join(os.path.dirname(path), inc)))
+    if not INCLUDE_DIRS or os.path.isfile(first):
+        return first
+    for d in INCLUDE_DIRS:
+        cand = os.path.normcase(os.path.normpath(os.path.join(d, inc)))
+        if os.path.isfile(cand):
+            return cand
+    return first
 
 
 def _headers_need_rewrite(paths):
@@ -354,7 +373,7 @@ def include_typedefs(path, text):
     know as a type reads as a call (`u8 (*fn)(...)`, a cast)."""
     out = {}
     for inc in _INCLUDE_RE.findall(text):
-        hp = os.path.normcase(os.path.normpath(os.path.join(os.path.dirname(path), inc)))
+        hp = _include_path(path, inc)
         if hp not in _INC_TYPEDEFS:
             _INC_TYPEDEFS[hp] = {}          # a cycle stops here
             if os.path.isfile(hp):
@@ -387,8 +406,7 @@ def include_signature(path, text):
     when they changed, for a parse cache key (the typedefs above come from
     them)."""
     return "|".join(
-        inc + "=" + _header_signature(os.path.normcase(os.path.normpath(
-            os.path.join(os.path.dirname(path), inc))))
+        inc + "=" + _header_signature(_include_path(path, inc))
         for inc in _INCLUDE_RE.findall(text))
 
 
