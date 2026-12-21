@@ -524,6 +524,17 @@ def source_of_decl(rel):
     return rel
 
 
+def game_exclusions(idx, excluded):
+    """The rows of the exclude list that name units the port replaces whole.
+
+    On aletheia those are the src/game rows (crt0.c: the port starts the
+    game itself); its src/matched rows only document what plan_game cuts by
+    name.  On pokebw2 (closure.py, Index.addr_map) there is no src/matched,
+    and every row is such a unit (tools/bw2_boot.py)."""
+    pokebw2 = getattr(idx, "addr_map", None) is not None
+    return set(s for s in excluded if pokebw2 or s.startswith("src/game/"))
+
+
 def plan(args):
     idx = closure.Index()
     load_member_addresses(idx)
@@ -549,7 +560,7 @@ def plan(args):
         # instead (plan_game), so the list only documents them.  Its
         # src/game rows are units the port replaces whole (crt0.c: the
         # port starts the game itself).
-        args.game_excluded = set(s for s in excluded if s.startswith("src/game/"))
+        args.game_excluded = game_exclusions(idx, excluded)
         excluded = list(args.game_excluded)
     unknown = [s for s in excluded if s not in idx.sources]
     if unknown:

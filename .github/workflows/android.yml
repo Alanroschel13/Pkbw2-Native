@@ -95,17 +95,23 @@ jobs:
         working-directory: eidos
         run: |
           plan="$PWD/../build/bw2plan"
-          mkdir -p "$plan"
-          find "$PWD/sdk" "$PWD/stubs" -maxdepth 1 -name '*.c' | sort > "$plan/shims.txt"
+          # The boot's lists for Black 2: seeds (main and every unit of the
+          # main module), the units the port replaces whole, the port sources
+          python3 -I tools/bw2_boot.py --pokebw2 ../build/pokebw2 --out-dir "$plan"
+          find "$PWD/sdk" "$PWD/stubs" -maxdepth 1 -name '*.c' ! -name 'game_*' | sort > "$plan/shims.txt"
           : > "$plan/empty.txt"
-          echo main > "$plan/seeds.txt"
           EIDOS_SOURCE_TREE=game python3 tools/bootlink.py plan --aletheia-root ../build/pokebw2 \
-            --seed-file "$plan/seeds.txt" --exclude-file "$plan/empty.txt" --shim-sources "$plan/shims.txt" \
-            --port-sources "$plan/empty.txt" --library-matched "$plan/empty.txt" --asm-dir "$PWD/sdk/asm" \
+            --seed-file "$plan/boot_seeds.txt" --exclude-file "$plan/shim_replaced.txt" \
+            --shim-sources "$plan/shims.txt" --port-sources "$plan/port_sources.txt" \
+            --library-matched "$plan/empty.txt" --asm-dir "$PWD/sdk/asm" \
             --define EIDOS_HEAP_MATCHED=0 --out-dir "$plan"
           cat "$plan/boot_plan.txt"
-          # A plan that lost the closure or the shim cuts fails here.
+          # A plan that lost the closure or the shim cuts, or kept a unit the
+          # port replaces whole, fails here.
           units=$(sed -n 's/^closure from [0-9]* seeds: \([0-9]*\) .*/\1/p' "$plan/boot_plan.txt")
           cuts=$(sed -n 's/^ *functions cut because the port defines them: \([0-9]*\).*/\1/p' "$plan/boot_plan.txt")
-          test "${units:-0}" -ge 350 && test "${cuts:-0}" -ge 120 \
+          if grep -qE '/(crt0|game_dsi)\.c$' "$plan/boot_matched.txt"; then
+            echo "a unit the port replaces whole is in the boot"; exit 1
+          fi
+          test "${units:-0}" -ge 500 && test "${cuts:-0}" -ge 120 \
             || { echo "unexpected Black 2 boot plan: units=$units cuts=$cuts"; exit 1; }

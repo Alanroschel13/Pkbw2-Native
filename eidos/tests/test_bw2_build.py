@@ -118,6 +118,15 @@ class BuildOnPokebw2Test(unittest.TestCase):
         self.idx.addr_map = None    # the aletheia reading spells the address
         self.assertTrue(bootlink.port_defines(self.idx, "Victim", 0x02004100, shims, set(), set()))
 
+    def test_whole_unit_exclusions(self):
+        rows = ["src/c.c", "lib/x.c", "src/matched/arm9/func_02005124.c"]
+        # pokebw2: every row is a unit the port replaces whole
+        self.assertEqual(bootlink.game_exclusions(self.idx, rows), set(rows))
+        # aletheia: only the src/game rows (the src/matched ones are cut by name)
+        self.idx.addr_map = None
+        self.assertEqual(bootlink.game_exclusions(self.idx, rows + ["src/game/arm9/crt0.c"]),
+                         {"src/game/arm9/crt0.c"})
+
     def test_table_version(self):
         os.environ["EIDOS_BW2_VERSION"] = "w2_us"
         try:
