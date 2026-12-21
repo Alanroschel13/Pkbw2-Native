@@ -171,7 +171,7 @@ jobs:
             nm --defined-only "$obj" | awk -v n="${pair#*:}" '$3 == n { f = 1 } END { exit !f }' \
               || { echo "${pair#*:} is not the port's"; exit 1; }
           done
-          ! grep -qE '"(AllocFromHead|AllocFromTail|NNS_FndFreeToExpHeap|NNS_FndAllocFromExpHeapEx)"' \
+          ! grep -qE '"(AllocFromHead|AllocFromTail|NNS_FndFreeToExpHeap|NNS_FndAllocFromExpHeapEx|NNS_FndResizeForMBlockExpHeap|NNS_FndGetSizeForMBlockExpHeap|OS_AllocFromArenaLo|GFL_HeapGetLastResult)"' \
               ../build/bw2/bw2gen/boot_link.c || { echo "the heap is stubbed"; exit 1; }
           n=$(find ../build/bw2/CMakeFiles/eidos_bw2_boot_game.dir -name '*.o' | wc -l)
           echo "objects: $n"

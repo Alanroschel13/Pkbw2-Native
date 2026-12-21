@@ -364,8 +364,25 @@ O `bootlink.py generate` passou a ler cada fonte do port do BW2 com as grafias d
 compilador a vê. Antes, o `func_02060A08` do arquivo não contava como definição de `AllocFromHead` e o link ganhava
 um stub duplicado. No BW1 nada muda: o boot dele lê as fontes do port como estão escritas.
 
-O CI confere que as três funções do heap são do port e que nenhuma delas, nem o `NNS_FndAllocFromExpHeapEx`, é
-stub no `boot_link.c`. Os stubs abertos caíram de 138 para 116.
+O tamanho e o resize de um bloco (`NNS_FndGetSizeForMBlockExpHeap`, `NNS_FndResizeForMBlockExpHeap`, chamados pelo
+`GFL_HeapResizeCore`) vêm do `sdk/bw2/expheap_host.c`. Os do pokebw2 leriam um cabeçalho MBlock que o bloco do host
+não tem e poriam um bloco livre dentro do payload, na lista livre da arena. O `bw_block_alloc` guarda o tamanho pedido
+na guarda do bloco (`bw_block_size`). Reduzir mantém o bloco no lugar, e aumentar falha com 0, como no DS quando o
+bloco seguinte está em uso.
+
+Os shims do BW2 são exatamente as fontes que o link compila (`_bw2_platform_sources` em `cmake/bw2.cmake`, mais
+as fontes do port). Antes, todo `sdk/*.c` contava como shim, e uma fonte fora do link cortava funções que viravam
+stub (`GFL_HeapGetLastResult` pelo `sub_02030524` do `sdk/gx.c`, `MIi_CpuClearFast`...). O alvo da plataforma
+compila com o `gamespell.h` forçado, como as fontes do port, e o `bootlink.py generate` lê os shims com as mesmas
+grafias. Assim, um shim que define `sub_02086788` exporta o `OS_AllocFromArenaLo` que o plano cortou. A varredura
+do `gamespell.py` no BW2 não inclui `tests/` nem `demo/`, que o boot não compila.
+
+Falta o `PXI_InitFifo`. O `sdk/pxi.c` o define como `func_020884A4`, mas o `gamespell.py` decide se um shim
+substitui outra função pelas chamadas do arquivo inteiro, e o `pxi.c` chama outras funções do jogo. Por isso o
+shim mantém a grafia do BW1 e o nome do BW2 continua stub.
+
+O CI confere que as funções do heap são do port e que nenhuma delas é stub no `boot_link.c`. Os stubs abertos
+caíram de 138 para 109.
 
 ## Mapa das referências do Eidos
 

@@ -420,3 +420,25 @@ class AddrmapTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PortSpellingScanTest(unittest.TestCase):
+    """bootlink.scan_file with the gamespell.h pairs: a Black 2 port source is
+    scanned as the compiler sees it (the wrapper forces the header in), so its
+    func_02060A08 defines AllocFromHead and the link stubs nothing for it."""
+
+    def test_dict_rename_defines_the_spelled_name(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "reimpl.c"
+            src.write_text("void *func_02060A08(void *h, int n, int a)\n"
+                           "{ return func_020606A8(h); }\n", encoding="utf-8")
+            scan = bootlink.scan_file(str(src), rename={
+                "func_02060A08": "AllocFromHead", "func_020606A8": "FindContainHeap",
+                "func_0206": "never"})
+            self.assertIn("AllocFromHead", scan.defined)
+            self.assertNotIn("func_02060A08", scan.defined)
+            self.assertIn("FindContainHeap", scan.references(lambda n: True)[0])
+            # no pairs: the file as written
+            self.assertIn("func_02060A08", bootlink.scan_file(str(src), rename={}).defined)
+            self.assertIn("func_02060A08", bootlink.scan_file(str(src)).defined)

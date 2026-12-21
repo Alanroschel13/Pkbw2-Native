@@ -121,7 +121,7 @@ Em ordem:
    `sdk/mod_v6.c`, ainda ligados ao layout do BW1. Feito: as fontes do SDK que o boot chama
    (`eidos/tools/bw2_platform.txt`, sem `sdk/mod_*`) e o heap em blocos do host; os shims do BW2 não incluem
    mais `stubs/*.c` nem `sdk/aliases.c` ("O SDK do Eidos e o heap no link parcial" em `docs/port-bw2.md`).
-   O relatório registra 116 stubs abertos e 31 rotinas assembly pendentes. Próximos grupos: constantes do
+   O relatório registra 109 stubs abertos e 32 rotinas assembly pendentes; o `PXI_InitFifo` segue stub (heurística do `gamespell.py`). Próximos grupos: constantes do
    linker do BW2, nomes de jogo do BW1 que o SDK chama sem par no BW2 (`FIELDMAP_GetZoneId`,
    `SAVE_CONTROL_Get`...), um `sdk/bw2/` sem mods para a API `bw_mod_*`, e os subsistemas arm7/lang/g3d_hw/frame. Os dados necessários para executar vêm da ROM local.
 3. **Overlays:** as 1225 unidades `ovNNN` via `ovlink.py`.

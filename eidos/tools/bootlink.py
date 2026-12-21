@@ -253,7 +253,9 @@ def header_name(path):
 class Shims:
     """Every non-static name the eidos library (and boot port code) defines."""
 
-    def __init__(self, idx, paths):
+    def __init__(self, idx, paths, spellings=None):
+        # spellings: gamespell.h's pairs, for the files compiled with it
+        # forced in (Black 2's port and platform sources, generate only)
         self.defines = {}            # name -> defining file
         self.dups = []
         self.data_at = {}            # DS address -> data object name
@@ -265,7 +267,7 @@ class Shims:
             if rel and rel in idx.sources:
                 sc = idx.scan(rel)
             else:
-                sc = scan_file(path)
+                sc = scan_file(path, rename=spellings)
                 with open(path, encoding="utf-8", errors="replace") as fh:
                     text = fh.read()
                 for addr, name in BW_REG.findall(text):
@@ -1215,7 +1217,8 @@ def generate(args):
 
     # What is defined, and where.
     shims = Shims(idx, read_list(args.shim_sources)
-                  + read_list(os.path.join(pdir, "library_matched.txt")))
+                  + read_list(os.path.join(pdir, "library_matched.txt")),
+                  spellings=spellings if idx.addr_map is not None else None)
     defined = dict(shims.defines)
     for name in LIBC_FUNCS:
         defined[name] = "<libc>"

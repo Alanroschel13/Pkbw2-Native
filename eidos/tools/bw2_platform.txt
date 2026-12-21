@@ -33,3 +33,4 @@ sdk/save_slots.c
 sdk/inflate.c
 sdk/save_games.c
 sdk/preview_save.c
+sdk/bw2/expheap_host.c

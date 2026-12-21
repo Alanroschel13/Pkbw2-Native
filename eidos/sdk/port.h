@@ -236,6 +236,8 @@ void  bw_aligned_free(void *p);
  */
 void *bw_block_alloc(u32 size, u32 align);
 void  bw_block_free(void *block);
+u32   bw_block_size(const void *block);
+void  bw_block_set_size(void *block, u32 size);
 
 /* ------------------------------------------------------------------ */
 /* The heap environment                                                */
