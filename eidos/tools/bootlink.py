@@ -85,6 +85,7 @@ Standard library only; reads aletheia, writes only under the given dirs.
 from __future__ import annotations
 
 import argparse
+import csv
 import glob
 import json
 import os
@@ -228,9 +229,13 @@ def preprocess(text):
     return "\n".join(out)
 
 
-def scan_file(path):
+def scan_file(path, rename=None):
     with open(path, encoding="utf-8", errors="replace") as fh:
-        return closure.SourceScan(preprocess(fh.read()))
+        text = preprocess(fh.read())
+    if rename is not None:
+        old, new = rename
+        text = re.sub(r"\b" + re.escape(old) + r"\b", new, text)
+    return closure.SourceScan(text)
 
 
 def header_name(path):
@@ -1099,6 +1104,25 @@ def slot_function(region_expr, addr, slot):
     return ovlink.slot_function(region_expr, addr, slot)
 
 
+def bw2_asm_spellings(rows):
+    """File -> (exported BW1 spelling, BW2 name) for exact-name SDK pairs."""
+    path = os.path.join(closure.EIDOS_ROOT, "tools", "bw2_addrmap.tsv")
+    with open(path, encoding="utf-8", newline="") as fh:
+        exact = {int(row["bw1_addr"], 16): row["bw2_name"]
+                 for row in csv.DictReader(fh, delimiter="\t")
+                 if row["status"] == "by_name"}
+    aliases = {}
+    for row in rows:
+        if len(row) != 4 or row[1] != "replaced-by":
+            continue
+        _, _, target, replacement = row
+        old = os.path.splitext(os.path.basename(replacement))[0]
+        match = closure.ADDR_NAME.fullmatch(old)
+        if match and exact.get(int("0" + match.group(1), 16)) == target:
+            aliases[replacement] = (old, target)
+    return aliases
+
+
 def generate(args):
     idx = closure.Index()
     load_member_addresses(idx)
@@ -1109,7 +1133,9 @@ def generate(args):
     pdir = args.plan_dir
     matched = read_list(os.path.join(pdir, "boot_matched.txt"))
     port = read_list(args.port_sources) + read_list(os.path.join(pdir, "boot_asm_subst.txt"))
-    asm_rows = [r.split() for r in read_list(os.path.join(pdir, "boot_asm.txt"))]
+    split_limit = 3 if idx.addr_map is not None else -1
+    asm_rows = [r.split(None, split_limit)
+                for r in read_list(os.path.join(pdir, "boot_asm.txt"))]
     data_bound, data_objects, data_lines = read_armdata_header(args.armdata_header)
 
     spellings = {}
@@ -1160,8 +1186,22 @@ def generate(args):
             idx._scans[rel] = closure.SourceScan(cut_text, without_bugfix=without_bugfix)
         units.append(Unit(path, rel, idx.scan(rel) if rel is not None
                           else scan_file(path)))
+    asm_spellings = bw2_asm_spellings(asm_rows) if idx.addr_map is not None else {}
+    asm_addresses = {}
     for path in port:
-        units.append(Unit(path, None, scan_file(path)))
+        scan = scan_file(path)
+        unit = Unit(path, None, scan)
+        alias = asm_spellings.get(path)
+        if alias is not None:
+            old, target = alias
+            if old in scan.defined - scan.statics and target not in scan.defined:
+                # Use the same name for duplicate/stub detection and compilation.
+                unit.scan = scan_file(path, rename=alias)
+                unit.renames[old] = target
+                address = idx._name_addr(old)
+                if address is not None:
+                    asm_addresses.setdefault(address, target)
+        units.append(unit)
 
     # What is defined, and where.
     shims = Shims(idx, read_list(args.shim_sources)
@@ -1215,7 +1255,7 @@ def generate(args):
         parts = row.split(None, 2)
         if len(parts) == 3 and parts[1] == "thunk":
             thunk_rel[os.path.normcase(os.path.abspath(parts[2]))] = parts[0]
-    func_at, data_at = {}, dict(shims.data_at)
+    func_at, data_at = dict(asm_addresses), dict(shims.data_at)
     for name in sorted(defined):
         rel = rel_to_root(defined[name])             or thunk_rel.get(os.path.normcase(os.path.abspath(defined[name])))
         addr = defined_addr(idx, rel, name)

@@ -305,7 +305,10 @@ a memória, a reserva de endereços no host e os diagnósticos do Eidos. O CI ve
 
 Na revisão fixada, o PR #19 deixou 209 símbolos externos no link parcial x86-64. As 50 substituições
 reduziram o total a 181. Com memória e diagnósticos, o total ficou em 224, pois essa camada inclui novas
-referências ao host. A geração ainda registra 145 stubs abertos e 31 rotinas assembly pendentes.
+referências ao host. O gerador passou a usar os nomes do BW2 nas substituições confirmadas pelo mesmo nome
+de SDK. O objeto do substituto exporta `MTX_Identity33_` diretamente, o que o CI verifica. Dos 50 objetos
+incluídos, 45 exportam o nome esperado no plano. A geração ainda registra 138 stubs abertos e 31 rotinas
+assembly pendentes.
 O link intermediário roda sem ROM. Ainda não há executável do jogo.
 
 ## Mapa das referências do Eidos

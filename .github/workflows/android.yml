@@ -140,6 +140,13 @@ jobs:
             $3 == "bw_panic" { diagnostics = 1 }
             END { exit !(game && support && asm_copy && asm_mapped && memory && diagnostics) }
           '
+          asm_objects=../build/bw2/CMakeFiles/eidos_bw2_boot_support.dir
+          matrix_obj=$(find "$asm_objects" -name 'port_func_0207ADC4.c.o' -print -quit)
+          test -n "$matrix_obj"
+          nm --defined-only "$matrix_obj" | awk '
+            $3 == "MTX_Identity33_" { found = 1 }
+            END { exit !found }
+          '
           n=$(find ../build/bw2/CMakeFiles/eidos_bw2_boot_game.dir -name '*.o' | wc -l)
           echo "objects: $n"
           test "$n" -ge 500 || { echo "too few Black 2 objects: $n"; exit 1; }

@@ -72,7 +72,9 @@ arquivos `.s` restantes são scripts e animações do jogo (`res/`).
 6. **Branch `bw2/boot-asm`**: o alvo inclui as 50 fontes de `boot_asm_subst.txt`, levando o total a
    181 externos antes da plataforma. Memória, VM e diagnósticos do Eidos foram adicionados ao link
    Linux. O ELF inclui `main`, `bw_boot_link_init`, `MI_Copy48B`, `MTX_Identity33_`, `bw_ds_ptr` e
-   `bw_panic`. O total passou a 224 após as novas dependências do host. O link local CMake/Ninja
+   `bw_panic`. O CI verifica a origem de `MTX_Identity33_` no objeto do substituto para detectar stubs.
+   O gerador resolve por nome as substituições com par exato de SDK. Ao todo, 45 dos 50 objetos exportam
+   a grafia esperada no plano. O total passou a 224 após as novas dependências do host. O link local CMake/Ninja
    passou com a revisão fixada de pokebw2, sem ROM. O PR #20 (Cost Guard) também está na main.
 
 ## Como reproduzir
@@ -115,7 +117,7 @@ Em ordem:
 2. **Restante do link.** Usar `nm -u` para reunir os grupos de SDK e host em lotes pequenos. As
    referências `FS_*`, `OS_*` e os símbolos de overlay são pontos de partida. Integrar a biblioteca
    da plataforma ao alvo do módulo e resolver dependências de `armdata.py`, `ovlink.py` e
-   `sdk/mod_v6.c`, ainda ligados ao layout do BW1. O relatório registra 145 stubs abertos e
+   `sdk/mod_v6.c`, ainda ligados ao layout do BW1. O relatório registra 138 stubs abertos e
    31 rotinas assembly pendentes. Os dados necessários para executar vêm da ROM local.
 3. **Overlays:** as 1225 unidades `ovNNN` via `ovlink.py`.
 4. **APK:** levar o módulo ao `eidos/android/build.py` e publicar o APK do BW2 como artefato do CI.

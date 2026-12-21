@@ -227,7 +227,8 @@ add_custom_command(
             ${CMAKE_CURRENT_SOURCE_DIR}/tools/gamecut.py
             ${CMAKE_CURRENT_SOURCE_DIR}/tools/gametree.py
             ${EIDOS_BW2_DIR}/boot_matched.txt ${EIDOS_GAMESPELL_H}
-            ${EIDOS_BW2_DIR}/boot_asm_subst.txt
+            ${EIDOS_BW2_DIR}/boot_asm_subst.txt ${EIDOS_BW2_DIR}/boot_asm.txt
+            ${CMAKE_CURRENT_SOURCE_DIR}/tools/bw2_addrmap.tsv
             ${_bw2_shims} ${_bw2_support_sources} ${_bw2_pokebw2_headers}
     COMMENT "Generating the Black 2 boot's link headers"
     VERBATIM)
