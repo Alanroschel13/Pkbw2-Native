@@ -209,6 +209,7 @@ def build_manifest(root: Path, version: str) -> dict:
             "units": delinks["units"],
             "functions": [s for s in symbols if s["kind"] == "function"],
             "objects": len([s for s in symbols if s["kind"] in ("data", "bss")]),
+            "data_symbols": [s for s in symbols if s["kind"] in ("data", "bss")],
         }
         if "id" in module:
             entry["id"] = module["id"]

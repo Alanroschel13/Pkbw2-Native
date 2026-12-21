@@ -398,6 +398,28 @@ def port_references(idx, path):
     return sorted(out)
 
 
+def native_addr_name(idx, name):
+    """True for a func_/sub_ name pokebw2 itself keeps: a Black 2 address that
+    a shim's Black spelling of the same text does not name."""
+    return name in getattr(idx, "native_addr_names", ())
+
+
+def port_defines(idx, name, addr, shim_defines, shim_addrs, lib_names):
+    """True when the port defines a game unit's function `name` (at Black or
+    Black 2 address `addr`), so plan_game cuts it from the unit's copy."""
+    if name in shim_defines and not native_addr_name(idx, name):
+        return True
+    if name in lib_names or name in LIBC_FUNCS:
+        return True
+    if addr is None:
+        return False
+    if addr in shim_addrs:
+        return True
+    # On aletheia the unit's address is a Black address a shim may spell;
+    # on pokebw2 it is a Black 2 address, and a shim's func_ never names it.
+    return getattr(idx, "addr_map", None) is None and "func_%08X" % addr in shim_defines
+
+
 def defined_names(idx, source):
     """A matched source's non-static names, the SDK names at their
     addresses, and the address spelling (func_XXXXXXXX) of each, so that a
@@ -407,7 +429,9 @@ def defined_names(idx, source):
     for name in sc.defined - sc.statics:
         out.add(name)
         addr = defined_addr(idx, source, name)
-        if addr is not None:
+        # On pokebw2 a func_ spelling names a Black address (closure.py,
+        # Index.addr_map): the unit's Black 2 address must not be spelled so.
+        if addr is not None and getattr(idx, "addr_map", None) is None:
             out.add("func_%08X" % addr)
             if addr in idx.sdk_by_addr:
                 out.add(idx.sdk_by_addr[addr])
@@ -617,7 +641,7 @@ def plan(args):
         # matched file defining func_02086788 are one function twice, and a
         # caller would reach one or the other depending on its spelling.
         hit = sorted(n for n in defined_names(idx, source)
-                     if n in shims.defines
+                     if (n in shims.defines and not native_addr_name(idx, n))
                      or (idx._name_addr(n) is not None
                          and idx._name_addr(n) in shim_addrs))
         if hit:
@@ -830,10 +854,7 @@ def plan_game(args, idx, sources, seeds, unlisted, library, shims, shim_addrs, s
         drop = []
         for name, _hs, _bo, _be, is_asm in gamecut.functions(text):
             addr = defined_addr(idx, source, name)
-            port = name in shims.defines or name in lib_names or name in LIBC_FUNCS \
-                or (addr is not None and (addr in shim_addrs
-                                          or "func_%08X" % addr in shims.defines))
-            if port:
+            if port_defines(idx, name, addr, shims.defines, shim_addrs, lib_names):
                 drop.append(name)
             elif is_asm:
                 repl = asm_by_name.get(name)

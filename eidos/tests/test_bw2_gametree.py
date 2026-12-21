@@ -152,6 +152,10 @@ class GametreeTest(unittest.TestCase):
         self.assertEqual(data["address"], 0)
         self.assertNotIn("lib/secure.s", self.units)
 
+    def test_objects(self):
+        self.assertEqual(self.units["src/b.c"]["objects"], ["DataB"])
+        self.assertEqual(self.units["src/a.c"]["objects"], [])
+
     def test_entry_shape_matches_gametree(self):
         keys = {"name", "address", "source", "isa", "region", "status", "functions", "addresses",
                 "compiler", "flags", "lang"}
