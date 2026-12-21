@@ -42,6 +42,9 @@ class ListsTest(unittest.TestCase):
         self.assertIn(str(EIDOS / "stubs" / "game_dsi_bw2.c"), sources)
         self.assertIn(str(EIDOS / "stubs" / "game_crt0.c"), sources)
         self.assertTrue(any("/sdk/boot/" in s for s in sources))
+        # the heap floor: both allocation walks and the free, together
+        for name in ("reimpl_02060A08.c", "reimpl_02060ABC.c", "reimpl_02060E30.c"):
+            self.assertIn(str(EIDOS / "stubs" / name), sources)
         # a unit left out with no stand-in adds no port source
         self.assertFalse(any("overlay_digest" in s for s in sources))
 

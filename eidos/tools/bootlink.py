@@ -232,7 +232,13 @@ def preprocess(text):
 def scan_file(path, rename=None):
     with open(path, encoding="utf-8", errors="replace") as fh:
         text = preprocess(fh.read())
-    if rename is not None:
+    if isinstance(rename, dict):
+        # several spellings at once, as a forced-in header of #defines does
+        if rename:
+            words = re.compile(r"\b(?:%s)\b" % "|".join(
+                re.escape(k) for k in sorted(rename, key=len, reverse=True)))
+            text = words.sub(lambda m: rename[m.group(0)], text)
+    elif rename is not None:
         old, new = rename
         text = re.sub(r"\b" + re.escape(old) + r"\b", new, text)
     return closure.SourceScan(text)
@@ -1189,7 +1195,11 @@ def generate(args):
     asm_spellings = bw2_asm_spellings(asm_rows) if idx.addr_map is not None else {}
     asm_addresses = {}
     for path in port:
-        scan = scan_file(path)
+        # pokebw2: the port wrappers force gamespell.h in before the file
+        # (cmake/bw2.cmake), so a port source's func_02060A08 compiles as
+        # AllocFromHead; scan it as compiled, or the link stubs the name
+        # the file defines.  Black's boot reads its port sources as written.
+        scan = scan_file(path, rename=spellings if idx.addr_map is not None else None)
         unit = Unit(path, None, scan)
         alias = asm_spellings.get(path)
         if alias is not None:

@@ -44,10 +44,15 @@ if(NOT _bw2_rc EQUAL 0)
     message(FATAL_ERROR "EIDOS_BW2: tools/bw2_boot.py failed (${_bw2_rc})\n${_bw2_err}")
 endif()
 
-# The shims: the eidos library's port sources.  The stubs/game_* files
-# replace whole game units and are the boot's own sources (port_sources.txt).
-file(GLOB _bw2_shims ${CMAKE_CURRENT_SOURCE_DIR}/sdk/*.c ${CMAKE_CURRENT_SOURCE_DIR}/stubs/*.c)
-list(FILTER _bw2_shims EXCLUDE REGEX "/stubs/game_[^/]*\\.c$")
+# The shims: the eidos library's port sources.  Not stubs/: its reimpl_ and
+# stub_ files stand in for Black functions under Black's addresses, and a
+# shim's address cuts the Black 2 function there out of its unit
+# (bootlink.port_defines); the ones the boot does compile are port sources
+# (port_sources.txt, tools/bw2_boot.py), shims through that list.  Not
+# sdk/aliases.c either: it only forwards Black's old spellings
+# (sub_02060CA0) to definitions, which in pokebw2 are the units' own.
+file(GLOB _bw2_shims ${CMAKE_CURRENT_SOURCE_DIR}/sdk/*.c)
+list(FILTER _bw2_shims EXCLUDE REGEX "/sdk/aliases\\.c$")
 # sdk/bw2/: Black 2's own port sources, outside sdk/*.c so Black's generators
 # never read them (sdk/bw2/os_irq_tables.c says why).
 file(GLOB _bw2_own_shims ${CMAKE_CURRENT_SOURCE_DIR}/sdk/bw2/*.c)
@@ -296,14 +301,24 @@ message(STATUS "EIDOS_BW2: ${_bw2_n} pokebw2 units in eidos_bw2_boot_game")
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CONFIGURATION_TYPES AND NOT MSVC)
     # The address space and diagnostics are already host implementations.
     # Keep them separate from port wrappers and the game-specific SDK state.
+    # The port's SDK sources the boot calls (tools/bw2_platform.txt), one per line.
+    file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/tools/bw2_platform.txt _bw2_platform_extra REGEX "^[^#]")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        ${CMAKE_CURRENT_SOURCE_DIR}/tools/bw2_platform.txt)
     add_library(eidos_bw2_boot_platform OBJECT
         sdk/dsmem.c sdk/host_vm.c sdk/panic.c sdk/crash_log.c
         sdk/plat_crash.c sdk/plat_dir.c sdk/plat_save.c
         # the interrupt tables and their dispatcher: under EIDOS_FAMILY_BW2
         # they carry pokebw2's names (sdk/os.h), one storage for both sides
-        sdk/os_interrupt.c sdk/bw2/os_irq_tables.c)
+        sdk/os_interrupt.c sdk/bw2/os_irq_tables.c
+        ${_bw2_platform_extra})
     set_target_properties(eidos_bw2_boot_platform PROPERTIES C_STANDARD 11 C_EXTENSIONS ON)
     target_compile_definitions(eidos_bw2_boot_platform PRIVATE _DEFAULT_SOURCE EIDOS_FAMILY_BW2)
+    # the eidos library's include path (CMakeLists.txt, target eidos)
+    target_include_directories(eidos_bw2_boot_platform PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/sdk ${CMAKE_CURRENT_SOURCE_DIR}/engine/g2d
+        ${CMAKE_CURRENT_SOURCE_DIR}/engine/g3d ${CMAKE_CURRENT_SOURCE_DIR}/engine/frame
+        ${CMAKE_CURRENT_SOURCE_DIR}/engine/audio)
     set(_bw2_link_objects
         "$<TARGET_OBJECTS:eidos_bw2_boot_game>;$<TARGET_OBJECTS:eidos_bw2_boot_support>;$<TARGET_OBJECTS:eidos_bw2_boot_platform>")
     set(_bw2_link_inputs ${EIDOS_BW2_DIR}/boot_objects.rsp)
