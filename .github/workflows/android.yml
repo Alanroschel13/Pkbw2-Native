@@ -89,3 +89,23 @@ jobs:
           git -C build/aletheia fetch -q --depth 1 --filter=blob:none https://github.com/Project-Holon/aletheia.git "$ALETHEIA_REV"
           git -C build/aletheia checkout -q FETCH_HEAD
           python3 -I eidos/tools/bw2_portmap.py --eidos eidos --aletheia build/aletheia --pokebw2 build/pokebw2 --summary
+          python3 -I eidos/tools/bw2_addrmap.py --aletheia build/aletheia --pokebw2 build/pokebw2 -o build/bw2_addrmap.tsv
+          diff -u eidos/tools/bw2_addrmap.tsv build/bw2_addrmap.tsv
+      - name: Plan the Black 2 boot with eidos's own generators
+        working-directory: eidos
+        run: |
+          plan="$PWD/../build/bw2plan"
+          mkdir -p "$plan"
+          find "$PWD/sdk" "$PWD/stubs" -maxdepth 1 -name '*.c' | sort > "$plan/shims.txt"
+          : > "$plan/empty.txt"
+          echo main > "$plan/seeds.txt"
+          EIDOS_SOURCE_TREE=game python3 tools/bootlink.py plan --aletheia-root ../build/pokebw2 \
+            --seed-file "$plan/seeds.txt" --exclude-file "$plan/empty.txt" --shim-sources "$plan/shims.txt" \
+            --port-sources "$plan/empty.txt" --library-matched "$plan/empty.txt" --asm-dir "$PWD/sdk/asm" \
+            --define EIDOS_HEAP_MATCHED=0 --out-dir "$plan"
+          cat "$plan/boot_plan.txt"
+          # A plan that lost the closure or the shim cuts fails here.
+          units=$(sed -n 's/^closure from [0-9]* seeds: \([0-9]*\) .*/\1/p' "$plan/boot_plan.txt")
+          cuts=$(sed -n 's/^ *functions cut because the port defines them: \([0-9]*\).*/\1/p' "$plan/boot_plan.txt")
+          test "${units:-0}" -ge 350 && test "${cuts:-0}" -ge 120 \
+            || { echo "unexpected Black 2 boot plan: units=$units cuts=$cuts"; exit 1; }

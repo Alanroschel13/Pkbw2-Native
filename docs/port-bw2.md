@@ -29,6 +29,7 @@ git subtree pull --prefix=eidos https://github.com/Project-Holon/eidos.git main 
 | 2. Build: o que o Eidos cita do Black | **medido**: o mapa por nome e a lista do que falta | `eidos/tools/bw2_portmap.py` |
 | 2. Build: parear funções sem o mesmo nome | **107 de 110** nomes do boot pareados (73 pelo código, 34 à mão); os 3 restantes só servem a um teste | `eidos/tools/bw2_namematch.py`, `eidos/tools/bw2_names.tsv` |
 | 2. Build: as unidades do pokebw2 no formato do Eidos | **feito**: as entradas que `tools/gametree.py` dá para o aletheia | `eidos/tools/bw2_gametree.py` |
+| 2. Build: os geradores do Eidos sobre o pokebw2 | **o plano do boot roda**: 383 unidades, 133 funções cortadas pelos shims | `eidos/tools/gametree.py`, `closure.py`, `bootlink.py`, `eidos/tools/bw2_addrmap.py` |
 | 3. ROM: reconhecer Black 2 e White 2 | **feito no instalador**, com `-DEIDOS_FAMILY_BW2` | `eidos/install/game_family.h`, `ndsrom.c`, `setup.c` |
 
 ### Família de jogos
@@ -73,6 +74,47 @@ Na revisão fixada saem 1.790 unidades C (535 do main, 5 do ITCM, 25 da TWL e 1.
 43.402 funções. As 65 restantes estão nos dois arquivos `.s` (`secure_area.s`, com as `SVC_*`, e `fp_fastI.s`), que
 ficam de fora como no `gametree.py`. Nenhuma função cai em duas unidades. 41 unidades só têm dados e 71 misturam ARM
 e Thumb.
+
+### Os geradores do Eidos sobre o pokebw2
+
+Com três ajustes, o `tools/bootlink.py plan` do Eidos roda sem outras mudanças numa checkout do pokebw2. Os três só
+valem quando a raiz é um pokebw2. Sobre o aletheia, o plano do Black continua idêntico: mesma closure e mesmos cortes,
+conferidos com `cmp`.
+
+1. **Unidades.** `gametree.entries()` reconhece o pokebw2 (`config/b2_us/arm9/config.yaml`) e devolve as entradas do
+   `bw2_gametree.py`. A versão vem de `EIDOS_BW2_VERSION` (`b2_us` por padrão).
+2. **Declarações em headers.** O aletheia declara os `extern` em cada arquivo, e o pokebw2 os declara em headers.
+   Sem ajuste, a walk via as chamadas (como chamadas implícitas) mas não as variáveis globais (`g_GFLSoundThread`).
+   O `closure.py` passa a ler os headers incluídos com `included_declarations()`, usando os `-I` do
+   `compile_flags.txt` do pokebw2. O `bw2_gametree.py` lista os dados de cada unidade (`objects`), e uma global é
+   ligada à unidade que a define, como uma função. O pokebw2 define os dados em C; o aletheia deixa a maioria na
+   imagem do jogador.
+3. **Grafias por endereço.** O port nomeia muitas funções pelo endereço do Black: `sdk/asm/func_0207ADC4.c` é o
+   `MTX_Identity33_`. Lido como endereço do BW2, isso aponta para outra função. Num primeiro ensaio, o `func_0206CB8C`
+   de um shim (o `NNSi_G3dFuncSbc_NODEMIX` do Black) cortava o `NNS_SndArcInitOnMemory` do BW2. O
+   `tools/bw2_addrmap.tsv` traduz cada endereço que `sdk/` e `stubs/` escrevem: endereço do Black, nome no aletheia,
+   mesmo nome ou par da `bw2_names.tsv` no pokebw2, e endereço no Black 2. São 451 endereços, e 358 caem num módulo
+   estático do BW2. Os 86 nomes ainda sem par entram na tabela de nomes depois. O `closure.py` usa a tabela, e o
+   `bootlink.py` deixa de escrever o endereço do BW2 como `func_`. Os 50 nomes `func_`/`sub_` que o próprio
+   pokebw2 mantém (como `func_02005420`, que um shim também escreve) são lidos como endereços do BW2, sem tradução.
+   A tabela vale para o `b2_us`; com outra versão em `EIDOS_BW2_VERSION`, o `closure.py` para com erro.
+
+```sh
+python3 -I eidos/tools/bw2_addrmap.py --aletheia ../aletheia --pokebw2 ../pokebw2 -o eidos/tools/bw2_addrmap.tsv
+cd eidos && EIDOS_SOURCE_TREE=game python3 tools/bootlink.py plan --aletheia-root ../../pokebw2 --seed-file seeds.txt ...
+```
+
+Ensaio a partir do `main` do BW2, com todos os `.c` de `sdk/` e `stubs/` como shims (o CI roda o mesmo):
+
+| | Black (aletheia, a partir de `NitroMain`) | Black 2 (pokebw2, a partir de `main`) |
+|---|---|---|
+| Unidades na closure | 314 | 383 |
+| Funções cortadas porque o port as define | 175 | 133 (33 pelo endereço traduzido) |
+| Corpos `asm` (com substituto em `sdk/asm`) | 96 (51) | 105 (46) |
+
+O que fica aberto no BW2 é pouco: as constantes de linker (`SDK_*`), as `SVC_*` dos dois arquivos `.s` e alguns
+rótulos (`OS_IRQTable`, `ARM9_CTOR_START`, `_fp_init`). Os 59 `asm` sem substituto se concentram no `crt0.c`, que o
+Black também deixa de fora inteiro, e em `os_protectionRegion.c`.
 
 ## Mapa das referências do Eidos
 
@@ -165,7 +207,7 @@ Os dois rodam no job `bw2-port` do CI, sem ROM:
 cd eidos
 cc -std=c99 -Wall -Wextra -Werror -DEIDOS_FAMILY_BW2 -Iinstall -Isdk tests/test_rom_family.c \
    install/ndsrom.c install/sha1.c install/fsutil.c install/blz.c -o /tmp/trf && /tmp/trf /tmp
-python3 -I -m unittest discover -s tests -p 'test_bw2_*.py'   # 30 testes
+python3 -I -m unittest discover -s tests -p 'test_bw2_*.py'   # 41 testes
 ```
 
 O CI também compila o teste sem a macro, para garantir que o build de Black/White continua igual, e roda o
@@ -173,11 +215,9 @@ manifesto e o mapa nas revisões fixadas (do aletheia baixa só o `layout/functi
 
 ## Próximos passos
 
-1. **Build:** ligar o `bw2_gametree.py` aos geradores. O `closure.py`, o `ovlink.py` e os outros chamam
-   `gametree.entries(ROOT)` e leem também `layout/symbols_sdk.txt`, `layout/runtime_arm9.txt` e os cabeçalhos
-   `symbols:` dos arquivos do aletheia. Com a família BW2, `entries()` deve vir do pokebw2, e as tabelas de SDK e de
-   runtime devem sair do `symbols.txt` do pokebw2. Depois disso, as sementes do `boot.cmake` e a lista
-   `EIDOS_BOOT_SHIM_REPLACED` passam pela tabela de nomes (`bw2_names.tsv`).
+1. **Build:** levar o `boot.cmake` ao pokebw2. As sementes e a lista `EIDOS_BOOT_SHIM_REPLACED` passam pela tabela de
+   nomes, o `crt0.c` do pokebw2 sai inteiro como no Black, e as constantes `SDK_*` ganham valores do BW2. Depois vêm o
+   `bootlink.py generate`, o `ovlink.py` e o `armdata.py`, que ainda leem `layout/` do aletheia.
 2. **Extração:** testar `bw_rom_extract` numa ROM de Black 2. É um cartucho NDSi Enhanced: confirmar que a região
    TWL é ignorada e que a FAT/FNT da parte NTR é lida inteira.
 3. **SDK:** listar as funções do SDK que o BW2 chama e que o `sdk/` ainda não tem. Os dois jogos linkam o mesmo

@@ -1,0 +1,171 @@
+"""The build generators on a small pokebw2-shaped checkout.
+
+tools/gametree.py hands a pokebw2 checkout to tools/bw2_gametree.py,
+tools/closure.py reads the declarations pokebw2 keeps in headers and
+translates the port's func_ spellings (Black addresses) through
+tools/bw2_addrmap.tsv, and tools/bootlink.py never matches a unit to a shim
+by an address that only coincides.
+
+    python3 -I -m unittest discover -s tests -p test_bw2_build.py
+"""
+
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+TOOLS = Path(__file__).resolve().parent.parent / "tools"
+sys.path.insert(0, str(TOOLS))
+os.environ["EIDOS_ALCACHE"] = "0"
+
+import bootlink  # noqa: E402
+import bw2_addrmap  # noqa: E402
+import bw2_manifest  # noqa: E402
+import closure  # noqa: E402
+import gametree  # noqa: E402
+
+FILES = {
+    "config/b2_us/arm9/config.yaml": """\
+main_module:
+  name: main
+  delinks: delinks.txt
+  symbols: symbols.txt
+""",
+    "config/b2_us/arm9/delinks.txt": """\
+    .text       start:0x02004000 end:0x02004200 kind:code align:32
+    .bss        start:0x02005000 end:0x02005010 kind:bss align:32
+
+src/a.c:
+    .text       start:0x02004000 end:0x02004080
+
+src/b.c:
+    .text       start:0x02004080 end:0x02004100
+    .bss        start:0x02005000 end:0x02005010
+
+src/c.c:
+    .text       start:0x02004100 end:0x02004200
+""",
+    "config/b2_us/arm9/symbols.txt": """\
+FuncA kind:function(thumb,size=0x80) addr:0x02004000
+FuncB kind:function(thumb,size=0x80) addr:0x02004080
+Victim kind:function(thumb,size=0x80) addr:0x02004100
+func_02005420 kind:function(thumb,size=0x80) addr:0x02004180
+DataB kind:bss addr:0x02005000
+""",
+    "compile_flags.txt": "-Iinclude\n-std=c99\n",
+    "include/b.h": "extern int DataB;\nvoid FuncB(void);\n",
+    "src/a.c": '#include "b.h"\n\nvoid FuncA(void) {\n    DataB = 1;\n}\n',
+    "src/b.c": '#include "b.h"\n\nint DataB;\n\nvoid FuncB(void) {\n}\n',
+    "src/c.c": "void Victim(void) {\n}\n\nvoid func_02005420(void) {\n}\n",
+}
+
+
+class BuildOnPokebw2Test(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        for rel, text in FILES.items():
+            path = self.root / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        self.saved = (closure.ROOT, closure.SOURCE_TREE)
+        closure.ROOT = str(self.root)
+        closure.SOURCE_TREE = "game"
+        self.idx = closure.Index()
+        # a Black address the port might spell (func_02099999) -> Victim's
+        self.idx.addr_map = {0x02099999: 0x02004100}
+
+    def tearDown(self):
+        closure.ROOT, closure.SOURCE_TREE = self.saved
+        self.tmp.cleanup()
+
+    def test_gametree_hands_pokebw2_over(self):
+        self.assertTrue(gametree.is_pokebw2(str(self.root)))
+        sources = {e["source"]: e for e in gametree.entries(str(self.root))}
+        self.assertEqual(sorted(sources), ["src/a.c", "src/b.c", "src/c.c"])
+        self.assertEqual(sources["src/b.c"]["objects"], ["DataB"])
+
+    def test_global_declared_in_a_header_is_a_reference(self):
+        refs = {name: (klass, detail) for name, klass, detail in self.idx.refs("src/a.c")}
+        self.assertEqual(refs["DataB"], ("matched", "src/b.c"))
+        sources, open_refs = self.idx.closure(["src/a.c"])
+        self.assertEqual(sorted(sources), ["src/a.c", "src/b.c"])
+        self.assertEqual(open_refs, {})
+
+    def test_func_spellings_are_black_addresses(self):
+        self.assertEqual(self.idx._name_addr("func_02099999"), 0x02004100)
+        # Victim's own Black 2 address is not a Black address the table knows
+        self.assertIsNone(self.idx._name_addr("func_02004100"))
+
+    def test_pokebw2_func_names_are_black2_addresses(self):
+        # pokebw2 keeps func_02005420 (a Black 2 function); a shim spells
+        # func_02005420 for an unrelated Black function.
+        self.assertIn("func_02005420", self.idx.native_addr_names)
+        # read raw, as pokebw2 spells it (a Black 2 address), never translated
+        self.assertEqual(self.idx._name_addr("func_02005420"), 0x02005420)
+        self.assertTrue(bootlink.native_addr_name(self.idx, "func_02005420"))
+        self.assertFalse(bootlink.port_defines(self.idx, "func_02005420", 0x02004180,
+                                               {"func_02005420"}, set(), set()))
+
+    def test_cut_only_by_a_translated_address(self):
+        shims = {"func_02004100", "func_02099999"}
+        # Victim is at Black 2 0x02004100: the shim's func_02004100 is a Black
+        # address, so only the translated address set cuts it.
+        self.assertFalse(bootlink.port_defines(self.idx, "Victim", 0x02004100, shims, set(), set()))
+        self.assertTrue(bootlink.port_defines(self.idx, "Victim", 0x02004100, shims,
+                                              {0x02004100}, set()))
+        self.idx.addr_map = None    # the aletheia reading spells the address
+        self.assertTrue(bootlink.port_defines(self.idx, "Victim", 0x02004100, shims, set(), set()))
+
+    def test_table_version(self):
+        os.environ["EIDOS_BW2_VERSION"] = "w2_us"
+        try:
+            with self.assertRaises(SystemExit):
+                closure.Index()
+        finally:
+            del os.environ["EIDOS_BW2_VERSION"]
+
+    def test_no_match_by_a_coinciding_address(self):
+        self.assertEqual(bootlink.defined_addr(self.idx, "src/c.c", "Victim"), 0x02004100)
+        self.assertNotIn("func_02004100", bootlink.defined_names(self.idx, "src/c.c"))
+
+
+class AddrmapTest(unittest.TestCase):
+    BW1 = {("arm9", 0x02010000): {"region": "arm9", "addr": 0x02010000, "name": "OS_Same", "file": "x.c"},
+           ("arm9", 0x02010100): {"region": "arm9", "addr": 0x02010100, "name": "GAME_Old", "file": "y.c"},
+           ("arm9", 0x02010200): {"region": "arm9", "addr": 0x02010200, "name": "GAME_Gone", "file": "y.c"},
+           ("ov010", 0x021D0000): {"region": "ov010", "addr": 0x021D0000, "name": "Ov", "file": "o.c"}}
+    BW2 = {"OS_Same": {"module": "main", "addr": 0x02020000, "file": "a.c"},
+           "Game_New": {"module": "main", "addr": 0x02020100, "file": "b.c"}}
+    NAMES = {"GAME_Old": {"bw1_name": "GAME_Old", "bw2_name": "Game_New", "review": "ok"}}
+
+    def test_build_and_read(self):
+        addrs = [0x02010000, 0x02010100, 0x02010200, 0x021D0000, 0x02030000]
+        rows = bw2_addrmap.build(addrs, self.BW1, self.BW2, self.NAMES)
+        status = {row["bw1_addr"]: row["status"] for row in rows}
+        self.assertEqual(status, {0x02010000: "by_name", 0x02010100: "by_table",
+                                  0x02010200: "not_in_pokebw2", 0x02030000: "unknown_in_aletheia"})
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "map.tsv"
+            bw2_addrmap.write_table(path, rows)
+            self.assertEqual(bw2_addrmap.read_table(path),
+                             {0x02010000: 0x02020000, 0x02010100: 0x02020100})
+
+    def test_bad_header(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "map.tsv"
+            path.write_text("a\tb\n", encoding="utf-8")
+            with self.assertRaises(bw2_manifest.LayoutError):
+                bw2_addrmap.read_table(path)
+
+    def test_kept_table_reads(self):
+        table = bw2_addrmap.read_table(TOOLS / "bw2_addrmap.tsv")
+        self.assertGreater(len(table), 300)
+        # sdk/asm/func_0207ADC4.c is MTX_Identity33_; it moved on Black 2
+        self.assertIn(0x0207ADC4, table)
+        self.assertNotEqual(table[0x0207ADC4], 0x0207ADC4)
+
+
+if __name__ == "__main__":
+    unittest.main()

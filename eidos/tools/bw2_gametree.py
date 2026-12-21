@@ -21,7 +21,12 @@ without knowing where the facts came from:
      "addresses": each function's DS address,
      "compiler", "flags", "lang": "" (pokebw2 keeps them per build rule),
      "module":    the pokebw2 module ("main", "itcm", "ov007"),
-     "isas":      each function's mode}
+     "isas":      each function's mode,
+     "objects":   the data and bss symbols in the unit's other sections}
+
+pokebw2 defines its data in C as well (aletheia's src/game leaves most of it
+in the player's image, tools/armdata.py), so a global is found where its unit
+defines it; tools/closure.py counts `objects` as definitions.
 
 pokebw2 says which address ranges each source file owns (delinks.txt) and
 names every function (symbols.txt); tools/bw2_manifest.py reads both.  A
@@ -75,12 +80,14 @@ def entries_from_manifest(manifest: dict) -> list[dict]:
     """The translation-unit entries of a manifest from tools/bw2_manifest.py."""
     modules = manifest["modules"]
     functions = {m["name"]: _Functions(m["functions"]) for m in modules}
-    # section name -> the module whose layout declares it as code
+    objects = {m["name"]: _Functions(m.get("data_symbols", [])) for m in modules}
+    # section name -> the module whose layout declares it (code first)
     code_owner: dict[str, str] = {}
+    data_owner: dict[str, str] = {}
     for module in modules:
         for name, section in module["sections"].items():
-            if section.get("kind") == "code":
-                code_owner.setdefault(name, module["name"])
+            owner = code_owner if section.get("kind") == "code" else data_owner
+            owner.setdefault(name, module["name"])
     out = []
     for module in modules:
         own = module["sections"]
@@ -88,20 +95,26 @@ def entries_from_manifest(manifest: dict) -> list[dict]:
             if not unit["path"].endswith(".c"):
                 continue
             found: list[dict] = []
+            data: list[dict] = []
             code_start = None
             for name, rng in unit["sections"].items():
                 if name in own:
-                    if own[name].get("kind") != "code":
-                        continue
                     owner = module["name"]
+                    is_code = own[name].get("kind") == "code"
                 elif name in code_owner:
-                    owner = code_owner[name]
+                    owner, is_code = code_owner[name], True
+                elif name in data_owner:
+                    owner, is_code = data_owner[name], False
                 else:
+                    continue
+                if not is_code:
+                    data.extend(objects[owner].within(rng["start"], rng["end"]))
                     continue
                 if code_start is None or rng["start"] < code_start:
                     code_start = rng["start"]
                 found.extend(functions[owner].within(rng["start"], rng["end"]))
             found.sort(key=lambda s: s["addr"])
+            data.sort(key=lambda s: s["addr"])
             isas = [s.get("mode", "arm") for s in found]
             path = unit["path"]
             out.append({
@@ -118,6 +131,7 @@ def entries_from_manifest(manifest: dict) -> list[dict]:
                 "lang": "",
                 "module": module["name"],
                 "isas": isas,
+                "objects": [s["name"] for s in data],
             })
     return out
 

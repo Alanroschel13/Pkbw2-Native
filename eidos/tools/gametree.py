@@ -160,11 +160,24 @@ def source_files(root):
     return out
 
 
+def is_pokebw2(root):
+    """Whether `root` is a pokebw2 checkout (Black 2 / White 2) rather than
+    aletheia: pokebw2 keeps its layout in config/<version>/arm9/config.yaml."""
+    return os.path.isfile(os.path.join(root, "config", "b2_us", "arm9", "config.yaml"))
+
+
 def entries(root):
     """The manifest-shaped entries of src/game/ (see the module comment),
-    kept by tools/alcache.py while src/game and layout are unchanged."""
+    kept by tools/alcache.py while src/game and layout are unchanged.
+
+    Given a pokebw2 checkout, the same entries come from its dsd layout
+    (tools/bw2_gametree.py), for the version EIDOS_BW2_VERSION names
+    (b2_us, the default, or w2_us)."""
     import sys
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    if is_pokebw2(root):
+        import bw2_gametree
+        return bw2_gametree.entries(root, os.environ.get("EIDOS_BW2_VERSION", "b2_us"))
     import alcache
     import hashlib
     extra = _extra_rows()

@@ -297,6 +297,39 @@ def _is_there(path):
     return there
 
 
+def pokebw2_addr_names(root, version):
+    """The func_/sub_ names pokebw2's own symbol tables keep (Black 2 addresses)."""
+    names = set()
+    cfg = os.path.join(root, "config", version)
+    for dirpath, _dirs, files in os.walk(cfg):
+        if "symbols.txt" in files:
+            with open(os.path.join(dirpath, "symbols.txt"), encoding="utf-8") as fh:
+                for line in fh:
+                    m = re.match(r"\s*(\S+)", line)
+                    if m and ADDR_NAME.match(m.group(1)):
+                        names.add(m.group(1))
+    return frozenset(names)
+
+
+def pokebw2_include_dirs(root):
+    """The include directories of a pokebw2 checkout (its compile_flags.txt
+    `-I` lines, made absolute), or None when `root` is not pokebw2."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import gametree
+    if not gametree.is_pokebw2(root):
+        return None
+    dirs = []
+    try:
+        with open(os.path.join(root, "compile_flags.txt"), encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if line.startswith("-I"):
+                    dirs.append(os.path.join(root, line[2:]))
+    except OSError:
+        pass
+    return dirs
+
+
 def included_declarations(path, include_dirs=()):
     """Names the quoted headers a source #includes declare, transitively.
 
@@ -609,6 +642,22 @@ class Index:
         self._addr_miss = set()
         self.sdk_by_addr, self.sdk_by_name = read_symbol_table("layout/symbols_sdk.txt")
         self.rt_by_addr, self.rt_by_name = read_symbol_table("layout/runtime_arm9.txt")
+        self.include_dirs = pokebw2_include_dirs(ROOT)
+        # On pokebw2 a func_/sub_ spelling of the port (sdk/, stubs/) is a
+        # Black address: translate it (tools/bw2_addrmap.tsv), never read it
+        # as a Black 2 address. The few such names pokebw2 itself keeps
+        # (native_addr_names) are Black 2 addresses and are read raw.
+        self.addr_map = None
+        self.native_addr_names = frozenset()
+        if self.include_dirs is not None:
+            import bw2_addrmap
+            version = os.environ.get("EIDOS_BW2_VERSION", "b2_us")
+            if version != bw2_addrmap.TABLE_VERSION:
+                raise SystemExit("closure: tools/bw2_addrmap.tsv is for %s, not %s"
+                                 % (bw2_addrmap.TABLE_VERSION, version))
+            self.addr_map = bw2_addrmap.read_table(
+                os.path.join(os.path.dirname(os.path.abspath(__file__)), "bw2_addrmap.tsv"))
+            self.native_addr_names = pokebw2_addr_names(ROOT, version)
         self._load_shards()
 
     def _load_game(self):
@@ -630,6 +679,10 @@ class Index:
             self.entries.append(entry)
             self.sources[entry["source"]] = entry
             for name in entry["functions"]:
+                self.defines.setdefault(name, entry["source"])
+            # pokebw2 (tools/bw2_gametree.py) defines its data in C: a global
+            # is matched to the unit that defines it, like a function.
+            for name in e.get("objects", ()):
                 self.defines.setdefault(name, entry["source"])
             if entry["region"].startswith("ov"):
                 continue
@@ -716,6 +769,8 @@ class Index:
     def _name_addr(self, name):
         m = ADDR_NAME.match(name)
         if m:
+            if self.addr_map is not None and name not in self.native_addr_names:
+                return self.addr_map.get(int("0" + m.group(1), 16))
             return int("0" + m.group(1), 16)
         if name in self.sdk_by_name:
             return self.sdk_by_name[name]
@@ -814,7 +869,15 @@ class Index:
 
     def refs(self, source):
         out = []
-        names, _implicit = self.scan(source).references(self.is_global_name)
+        sc = self.scan(source)
+        names, _implicit = sc.references(self.is_global_name)
+        if self.include_dirs is not None:
+            # pokebw2 declares in headers what aletheia's src/game declares in
+            # each file: what the file's quoted includes declare and the file
+            # uses is a reference too.
+            local = sc.defined | sc.statics | sc.macros | sc.typedefs | sc.locals | C_RESERVED
+            header = included_declarations(os.path.join(ROOT, source), self.include_dirs)
+            names = sorted(set(names) | ((header & sc.used) - local))
         for name in names:
             klass, detail = self.classify(source, name)
             if klass == "local":
