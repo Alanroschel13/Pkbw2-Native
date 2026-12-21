@@ -367,11 +367,15 @@ def rename_defs(text, renames):
 
 
 def data_definitions(text):
-    """{name: (start, end, eq)} for every file-scope object definition with
-    one declarator (`OSThreadInfo OSi_ThreadInfo;`, `int x[4] = {...};`):
+    """{name: [(start, end, eq), ...]} for every file-scope object definition
+    with one declarator (`OSThreadInfo OSi_ThreadInfo;`, `int x[4] = {...};`):
     start and end index `text` (end one past the `;`), eq is the `=` of an
-    initialiser or None.  extern, static and typedef declarations, function
-    pointers and lists of declarators are not listed."""
+    initialiser or None.  A name defined more than once (a tentative
+    definition and the real one, the two arms of an #if) has every
+    definition listed.  Not listed: extern, static and typedef declarations,
+    function pointers, lists of declarators, an array whose size comes from
+    its initialiser (`int t[] = {...}`: its extern would be incomplete), and
+    a declaration with a preprocessor line inside."""
     m = _mask(text)
     funcs = sorted((hs, be) for _n, hs, _bo, be, _a in functions(text))
     out = {}
@@ -399,52 +403,70 @@ def data_definitions(text):
             depth -= 1
         elif c == ";" and depth == 0 and paren == 0:
             if start is not None:
-                stmt = m[start:i]
-                eq = None
-                d = p_ = 0
-                for k, ch in enumerate(stmt):
-                    if ch in "([":
-                        p_ += 1
-                    elif ch in ")]":
-                        p_ -= 1
-                    elif ch == "{":
-                        d += 1
-                    elif ch == "}":
-                        d -= 1
-                    elif ch == "=" and d == 0 and p_ == 0:
-                        eq = k
-                        break
-                head = stmt if eq is None else stmt[:eq]
-                words = re.findall(r"[A-Za-z_]\w*", head)
-                bare = re.sub(r"\{.*\}", "", head, flags=re.S)
-                if (words and words[0] not in ("extern", "static", "typedef")
-                        and "(" not in bare and "," not in bare
-                        and "#" not in text[start:start + len(head)]):
-                    decl = re.sub(r"(\s*\[[^\]]*\])+\s*$", "", head.rstrip())
-                    mm = re.search(r"([A-Za-z_]\w*)\s*$", decl)
-                    if mm and len(re.findall(r"[A-Za-z_]\w*", re.sub(r"\{.*\}", " ", decl, flags=re.S))) >= 2:
-                        out[mm.group(1)] = (start, i + 1, None if eq is None else start + eq)
+                found = _one_definition(text, m, start, i)
+                if found is not None:
+                    out.setdefault(found[0], []).append(found[1])
             start = None
         i += 1
     return out
 
 
+def _one_definition(text, m, start, semi):
+    """(name, (start, end, eq)) for the statement m[start:semi] when it is a
+    definition data_definitions lists, else None."""
+    stmt = m[start:semi]
+    eq = None
+    d = p_ = 0
+    for k, ch in enumerate(stmt):
+        if ch in "([":
+            p_ += 1
+        elif ch in ")]":
+            p_ -= 1
+        elif ch == "{":
+            d += 1
+        elif ch == "}":
+            d -= 1
+        elif ch == "=" and d == 0 and p_ == 0:
+            eq = k
+            break
+    head = stmt if eq is None else stmt[:eq]
+    if "#" in text[start:semi] and re.search(r"(?m)^[ \t]*#", text[start:semi]):
+        return None
+    bare = re.sub(r"\{.*\}", " ", head, flags=re.S)
+    bare = re.sub(r"__attribute__\s*\(\((?:[^()]|\([^()]*\))*\)\)", " ", bare)
+    words = re.findall(r"[A-Za-z_]\w*", bare)
+    if not words or {"extern", "static", "typedef"} & set(words):
+        return None
+    if "(" in bare or "," in bare:
+        return None
+    if eq is not None and re.search(r"\[\s*\]\s*$", bare.rstrip()):
+        return None
+    decl = re.sub(r"(\s*\[[^\]]*\])+\s*$", "", bare.rstrip())
+    mm = re.search(r"([A-Za-z_]\w*)\s*$", decl)
+    if mm is None or len(re.findall(r"[A-Za-z_]\w*", decl)) < 2:
+        return None
+    return mm.group(1), (start, semi + 1, None if eq is None else start + eq)
+
+
 def extern_data(text, names):
     """`text` with the file-scope definitions of `names` (data_definitions)
     turned into extern declarations, the line count kept: another unit (a
-    shim) defines the object, and this one only refers to it.  Returns the
-    text and the names it changed."""
+    shim) defines the object, and this one only refers to it.  The
+    declaration is the definition's own text up to its initialiser, its
+    comments blanked.  Returns the text and the names it changed."""
     defs = data_definitions(text)
-    hits = sorted((defs[nm], nm) for nm in names if nm in defs)
+    m = _mask(text)
+    hits = sorted((span, nm) for nm in names for span in defs.get(nm, ()))
     pieces, last, done = [], 0, []
     for (start, end, eq), nm in hits:
-        head = text[start:eq if eq is not None else end - 1].rstrip()
+        head = " ".join(m[start:eq if eq is not None else end - 1].split())
         decl = "extern " + head + ";"
-        pad = text.count("\n", start, end) - decl.count("\n")
+        pad = text.count("\n", start, end)
         pieces.append(text[last:start])
-        pieces.append(decl + "\n" * max(pad, 0))
+        pieces.append(decl + "\n" * pad)
         last = end
-        done.append(nm)
+        if nm not in done:
+            done.append(nm)
     pieces.append(text[last:])
     return "".join(pieces), done
 
@@ -583,7 +605,9 @@ def cut(text, drop, cut_asm, drop_decls=False, keep_decls=()):
     # A name in `drop` that the unit defines as an object, not a function
     # (pokebw2's os_thread.c and OSi_ThreadInfo, which sdk/os_thread.c owns):
     # the copy only declares it.
-    data_drop = set(drop) - set(cut_names) - {f[0] for f in functions(out)}
+    data_drop = set(drop) - set(cut_names)
+    if data_drop:
+        data_drop -= {f[0] for f in functions(out)}
     if data_drop:
         out, _data = extern_data(out, data_drop)
     # The tree's per-file header pair stays in the copy (header_renames):

@@ -237,8 +237,12 @@ definições duplicadas.
 
 No pokebw2, o plano põe na lista de cortes todo objeto de arquivo que a unidade define e que um shim também define.
 O `gamecut.cut` troca essa definição por uma declaração `extern`, sem o inicializador e com o mesmo número de linhas
-(`gamecut.data_definitions` e `extern_data`). Só entram definições com um declarador: `static`, `extern`, `typedef`,
-ponteiros de função e listas (`int a, b;`) ficam como estão. O resumo do plano conta esses objetos à parte. No BW1 a
+(`gamecut.data_definitions` e `extern_data`). Um nome definido mais de uma vez (a definição provisória e a real, os
+dois ramos de um `#if`) tem todas as definições trocadas, e o `extern` sai do texto sem comentários. Só entram
+definições com um declarador. Ficam como estão: `static` (em qualquer posição), `extern`, `typedef`, ponteiros de
+função, listas (`int a, b;`), arrays de tamanho implícito (`int t[] = {...}`, cujo `extern` seria incompleto) e
+declarações com uma linha de pré-processador dentro. Um caso desses que colida com um shim continua aparecendo como
+`DUPLICATE` no `generate`. O resumo do plano conta esses objetos à parte. No BW1 a
 regra não roda, e as 55 unidades cortadas do plano saem iguais byte a byte.
 
 Com isso, o `generate` do BW2 termina com rc=0 pela primeira vez: 546 unidades do pokebw2, 60 do port, nenhum dado sem

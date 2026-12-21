@@ -291,6 +291,21 @@ class DataCutTest(unittest.TestCase):
         self.assertIn("static OSThread OSi_Idle;", out)
         self.assertEqual(out.count("\n"), self.UNIT.count("\n"))
 
+    def test_awkward_definitions(self):
+        import gamecut
+        text = ("int tent;\nint tent = 3;\n#if A\nint arm = 1;\n#else\nint arm = 2;\n#endif\n"
+                "int imp[] = {1, 2};\nint cm // note\n = 3;\nconst static int cs = 1;\n"
+                "u8 al[32] __attribute__((aligned(32)));\n")
+        out, _ = gamecut.cut(text, {"tent", "arm", "cm", "al", "imp", "cs"}, True)
+        self.assertEqual(out.count("extern int tent;"), 2)
+        self.assertEqual(out.count("extern int arm;"), 2)
+        self.assertIn("extern int cm;", out)
+        self.assertIn("extern u8 al[32] __attribute__((aligned(32)));", out)
+        # an implicit size and a static stay as they are
+        self.assertIn("int imp[] = {1, 2};", out)
+        self.assertIn("const static int cs = 1;", out)
+        self.assertEqual(out.count("\n"), text.count("\n"))
+
     def test_no_drop_no_change(self):
         import gamecut
         self.assertEqual(gamecut.cut(self.UNIT, set(), True)[0], self.UNIT)
