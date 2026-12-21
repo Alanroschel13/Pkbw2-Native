@@ -25,6 +25,8 @@ import java.util.concurrent.Executors;
 
 public final class LibraryActivity extends Activity {
     private static final int PICK_ROM = 1;
+    private static final String PENDING_ROM = "pending_rom";
+    private static final String IMPORT_STATUS = "import_status";
     private static final int READ = Intent.FLAG_GRANT_READ_URI_PERMISSION;
     private static final int BACKGROUND = 0xff131722;
     private static final int PANEL = 0xff232939;
@@ -37,6 +39,7 @@ public final class LibraryActivity extends Activity {
     private SharedPreferences library;
     private Button importButton;
     private TextView status;
+    private Uri pendingRom;
 
     @Override
     public void onCreate(Bundle state) {
@@ -98,6 +101,23 @@ public final class LibraryActivity extends Activity {
         status = text("", 15, SECONDARY);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         content.addView(status);
+        if (state != null) {
+            String pending = state.getString(PENDING_ROM);
+            if (pending == null) {
+                status.setText(state.getString(IMPORT_STATUS, ""));
+            } else {
+                verifyRom(Uri.parse(pending));
+            }
+        }
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putString(IMPORT_STATUS, status.getText().toString());
+        if (pendingRom != null) {
+            state.putString(PENDING_ROM, pendingRom.toString());
+        }
     }
 
     @Override
@@ -124,12 +144,16 @@ public final class LibraryActivity extends Activity {
         if (request != PICK_ROM || result != RESULT_OK || data == null || data.getData() == null) {
             return;
         }
-        Uri uri = data.getData();
+        verifyRom(data.getData());
+    }
+
+    private void verifyRom(Uri uri) {
         if (!ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())) {
             status.setText("Selecione o arquivo pelo seletor do Android.");
             return;
         }
-        importButton.setEnabled(false);
+        pendingRom = uri;
+        refreshStates();
         status.setText("Verificando a edição do arquivo…");
         reader.execute(() -> {
             Edition edition;
@@ -167,7 +191,7 @@ public final class LibraryActivity extends Activity {
         if (isDestroyed() || isFinishing()) {
             return;
         }
-        importButton.setEnabled(true);
+        pendingRom = null;
         status.setText(message);
         refreshStates();
     }
@@ -192,6 +216,7 @@ public final class LibraryActivity extends Activity {
     }
 
     private void refreshStates() {
+        importButton.setEnabled(pendingRom == null);
         for (Edition edition : Edition.values()) {
             String saved = library.getString(edition.name(), null);
             boolean granted = false;
@@ -205,6 +230,7 @@ public final class LibraryActivity extends Activity {
                 : granted ? "Referência salva" : "Acesso revogado. Selecione novamente.";
             editionStates.get(edition).setText(state);
             removeButtons.get(edition).setVisibility(saved == null ? View.GONE : View.VISIBLE);
+            removeButtons.get(edition).setEnabled(pendingRom == null);
         }
     }
 
