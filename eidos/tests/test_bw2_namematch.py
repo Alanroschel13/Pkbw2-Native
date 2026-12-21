@@ -99,6 +99,21 @@ class PropagateTest(unittest.TestCase):
         self.assertEqual(known["Init"], "Update")
 
 
+class SpellingTest(unittest.TestCase):
+    def test_port_spellings_without_a_black2_name(self):
+        layout = {("arm9", 0x02010000): {"name": "GAME_Old", "file": "src/game/arm9/y.c"},
+                  ("arm9", 0x02010100): {"name": "OS_Same", "file": "src/game/arm9/x.c"},
+                  ("ov010", 0x021D0000): {"name": "Ov", "file": "src/game/ov010/o.c"}}
+        with tempfile.TemporaryDirectory() as tmp:
+            sdk = Path(tmp) / "sdk"
+            sdk.mkdir()
+            (sdk / "a.c").write_text("void func_02010000(void);\nvoid sub_02010100(void);\n"
+                                     "void func_021D0000(void);\n", encoding="utf-8")
+            found = bw2_namematch.spelling_names(Path(tmp), layout, {"OS_Same": {}})
+        # the overlay address is no static spelling; OS_Same keeps its name
+        self.assertEqual(found, [("GAME_Old", "src/game/arm9/y.c")])
+
+
 class TableTest(unittest.TestCase):
     def row(self, bw1, bw2, review="auto"):
         return {"bw1_name": bw1, "bw2_name": bw2, "score": "0.900", "runner_up": "0.100",
@@ -121,6 +136,14 @@ class TableTest(unittest.TestCase):
         bw2_namematch.keep_reviews(rows, [manual])
         self.assertEqual(rows[0]["bw2_name"], "c_by_hand")
         self.assertEqual(rows[0]["verdict"], "manual")
+
+    def test_manual_row_for_an_unsearched_name_kept(self):
+        manual = self.row("A_Moved", "a_elsewhere", "ok")
+        manual["verdict"] = "manual"
+        rows = [self.row("B", "b")]
+        bw2_namematch.keep_reviews(rows, [manual])
+        self.assertEqual([r["bw1_name"] for r in rows], ["A_Moved", "B"])
+        self.assertEqual(rows[0]["bw2_name"], "a_elsewhere")
 
     def test_bad_header(self):
         with tempfile.TemporaryDirectory() as tmp:
