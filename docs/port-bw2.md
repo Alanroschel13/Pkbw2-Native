@@ -187,6 +187,27 @@ tabela), e no pokebw2 o `closure.py` trata todo `SDK_*` com valor como constante
 dois nomes apontam para a tabela na imagem ARM9 do próprio jogador, como no Black. O port sempre inicia como
 cartucho (`OS_GetBootType` devolve `OS_BOOTTYPE_ROM`), então essa verificação nem roda.
 
+### As grafias do port (`gamespell.h`)
+
+O código do port (os `stubs/reimpl_*`, os shims, `tests/`, `demo/`) chama e define funções do jogo pelos nomes do
+Black: `sub_02030734`, `TCBL_PopFreeTask`. No Black, o `tools/gamespell.py` escreve um cabeçalho de `#define` que leva
+essas grafias aos nomes do `src/game`. No pokebw2, ele faz o mesmo com os nomes do BW2:
+
+- uma grafia `func_`/`sub_` é um endereço do Black, traduzido pela `tools/bw2_addrmap.tsv` (os 50 nomes `func_` que o
+  próprio pokebw2 mantém são lidos como endereços do BW2);
+- um nome descritivo é pareado pela `tools/bw2_names.tsv` (só linhas revistas; um `static` qualificado com `@` fica
+  de fora);
+- o que conta como SDK (para decidir se uma cópia do port representa outra função) são as funções das unidades em
+  `lib/`, menos o NitroSystem (`lib/nnsys/`), como o `layout/symbols_sdk.txt` do Black.
+
+O configure do BW2 escreve o `build-bw2/bw2boot/gamespell.h`: 117 grafias, entre elas `sub_02030734 GFL_HeapAllocate`,
+`func_02030F04 GFL_TCBExManagerGetReadyTask` e `func_0206CB8C NNSi_G3dFuncSbc_NODEMIX` (o CI confere essas três). Sem a
+tradução, a mesma ferramenta daria `sub_02030734 TrainerClass_GetSex`, a função que ocupa esse endereço no BW2. No
+aletheia, o cabeçalho continua igual (59 grafias, conferido antes e depois).
+
+Ainda falta conferir no `generate`: alguns alvos são funções `static` do BW2 (`InitMBlock`, `AllocFromHead`,
+`copyEmptyOAM`...). A cópia do port as define com ligação externa, e o plano corta a cópia da unidade pelo nome.
+
 ## Mapa das referências do Eidos
 
 O Eidos cita funções do Black em três lugares: os arquivos do aletheia listados no `cmake/`, os `stubs/reimpl_<endereço>.c`
@@ -300,7 +321,7 @@ Os dois rodam no job `bw2-port` do CI, sem ROM:
 cd eidos
 cc -std=c99 -Wall -Wextra -Werror -DEIDOS_FAMILY_BW2 -Iinstall -Isdk tests/test_rom_family.c \
    install/ndsrom.c install/sha1.c install/fsutil.c install/blz.c -o /tmp/trf && /tmp/trf /tmp
-python3 -I -m unittest discover -s tests -p 'test_bw2_*.py'   # 52 testes
+python3 -I -m unittest discover -s tests -p 'test_bw2_*.py'   # 54 testes
 ```
 
 O CI também compila o teste sem a macro, para garantir que o build de Black/White continua igual, e roda o
@@ -308,8 +329,8 @@ manifesto e o mapa nas revisões fixadas (do aletheia baixa só o `layout/functi
 
 ## Próximos passos
 
-1. **Build:** levar o configure do BW2 (`cmake/bw2.cmake`) do plano ao `bootlink.py generate`. Para isso, levar os
-   `stubs/reimpl_*` aos nomes do BW2. Depois vêm o `ovlink.py` e o
+1. **Build:** levar o configure do BW2 (`cmake/bw2.cmake`) do plano ao `bootlink.py generate`, compilando o port com
+   o `gamespell.h` do BW2 e conferindo os alvos `static`. Depois vêm o `ovlink.py` e o
    `armdata.py`, que ainda leem `layout/` do aletheia.
 2. **Extração:** testar `bw_rom_extract` numa ROM de Black 2. É um cartucho NDSi Enhanced: confirmar que a região
    TWL é ignorada e que a FAT/FNT da parte NTR é lida inteira.

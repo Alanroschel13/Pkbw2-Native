@@ -83,4 +83,27 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     ${CMAKE_CURRENT_SOURCE_DIR}/tools/closure.py
     ${CMAKE_CURRENT_SOURCE_DIR}/tools/bw2_addrmap.tsv
     ${_bw2_shims})
+# The port's spellings of game functions are Black's (stubs/reimpl_*, the
+# shims' func_/sub_ names): tools/gamespell.py writes the header that gives
+# them their Black 2 names, as it does for Black's src/game.  The boot's
+# compile is not wired yet; the header is written for it and checked.
+set(EIDOS_GAMESPELL_H ${EIDOS_BW2_DIR}/gamespell.h)
+set(_bw2_gs_dirs ${CMAKE_CURRENT_SOURCE_DIR}/sdk ${CMAKE_CURRENT_SOURCE_DIR}/stubs
+                 ${CMAKE_CURRENT_SOURCE_DIR}/tests ${CMAKE_CURRENT_SOURCE_DIR}/demo
+                 ${CMAKE_CURRENT_SOURCE_DIR}/engine/platform)
+execute_process(
+    COMMAND ${_bw2_env} ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/gamespell.py
+            ${POKEBW2_ROOT} -o ${EIDOS_GAMESPELL_H} ${_bw2_gs_dirs}
+    RESULT_VARIABLE _bw2_rc
+    OUTPUT_VARIABLE _bw2_out
+    ERROR_VARIABLE _bw2_err)
+string(STRIP "${_bw2_out}" _bw2_out)
+message(STATUS "EIDOS_BW2: ${_bw2_out}")
+if(NOT _bw2_rc EQUAL 0)
+    message(FATAL_ERROR "EIDOS_BW2: tools/gamespell.py failed (${_bw2_rc})\n${_bw2_err}")
+endif()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    ${CMAKE_CURRENT_SOURCE_DIR}/tools/gamespell.py
+    ${CMAKE_CURRENT_SOURCE_DIR}/tools/bw2_names.tsv)
+
 message(STATUS "EIDOS_BW2: plan in ${EIDOS_BW2_DIR}; the Black 2 build stops here for now")
