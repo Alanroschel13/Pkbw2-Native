@@ -547,7 +547,14 @@ if(EIDOS_BW2_OVERLAYS)
         target_compile_definitions(eidos_bw2_boot PRIVATE _DEFAULT_SOURCE EIDOS_FAMILY_BW2)
         target_include_directories(eidos_bw2_boot PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR}/sdk ${CMAKE_CURRENT_SOURCE_DIR}/engine/frame
-            ${CMAKE_CURRENT_SOURCE_DIR}/engine/g3d)
+            ${CMAKE_CURRENT_SOURCE_DIR}/engine/g3d ${CMAKE_CURRENT_SOURCE_DIR}/engine/g2d)
+        # the window: SDL3 where cmake/sdl3.cmake finds it (the wasm32
+        # module takes its headers; its SDL calls are the host's imports)
+        include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/sdl3.cmake)
+        if(EIDOS_SDL_FOUND)
+            target_compile_definitions(eidos_bw2_boot PRIVATE EIDOS_BW2_WINDOW)
+            target_link_libraries(eidos_bw2_boot PRIVATE eidos_sdl3)
+        endif()
         if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
             # the module the host program runs (host/, android/build.py): the
             # same memory layout, imports and heap as Black's eidos_boot

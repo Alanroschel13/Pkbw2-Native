@@ -534,6 +534,66 @@ Alguns indefinidos não são para stub, porque um stub entraria em pânico numa 
 
 O link do módulo (passo 4) resolve esses casos um a um. Os demais, TWL e DSProt, recebem stubs e no-ops.
 
+### O executável do Black 2
+
+O alvo `eidos_bw2_boot` é o primeiro programa do Black 2. Ele junta o runner `engine/boot_bw2/main.c` ao objeto
+combinado (boot e overlays).
+
+- **O runner:** é mínimo de propósito. O `engine/boot` do BW1 puxa todo o sistema de mods (batalha, lojas,
+  treinadores). O do BW2 faz só o essencial: reset da máquina (`sdk/bw2/port_reset_bw2.c`, a parte de máquina do
+  `bw_port_reset`), instalação dos overlays (`bw_ovl_set_bw2`), `g3d_hw_reset`, constantes de link, o loop de
+  frames como halt hook e o `NitroMain`. O `void main(void)` do `game_main.c` do pokebw2 é compilado como
+  `NitroMain` (`main=NitroMain` só naquele wrapper).
+- **O que faltava no link** está em `sdk/bw2/game_off.c`:
+  - as chamadas de BIOS `SVC_CpuSet`, `SVC_GetCRC16` (o laço da BIOS) e `SVC_WaitByLoop`;
+  - o runtime ARM: `_u32_div_f`, `__memcpy` e `MATH_CountLeadingZerosFunc`;
+  - as bibliotecas só de TWL (câmera, DSP, Wi-Fi novo, `PhotoSign`, SNDEX, autoload TWL), que entram em pânico
+    com o nome se forem alcançadas, já que o jogo só as chama com `OS_IsRunOnTwl`;
+  - o RSA/hash da GameSpy (unidades asm excluídas);
+  - o armazenamento do DSProt;
+  - dois slots ARM9 que o `ovlink` usa e o `bootlink` não emite.
+
+  O `sdk/cp.c` (o divisor) também entrou na lista da plataforma.
+- **A MSL do pokebw2 tem mais que a do aletheia:** `malloc`, `calloc`, `free`, `realloc`, `exit`, `errno` e outros
+  substituíam os do host (o `malloc` do host recursava no do jogo). Por isso recebem a grafia `MSL_`
+  (`EIDOS_BW2_MSL_RENAMES`). O `memset` da MSL preenche com aritmética de ponteiro de 32 bits, então só a
+  definição dele é renomeada, e o jogo usa o do host.
+- **`PXI_InitFifo`:** o shim `func_020884A4` (`sdk/pxi.c`) agora leva o nome do pokebw2. O `gamespell.py` passou a
+  ler `tools/bw2_platform.txt` como fontes do port do BW2 e tem uma exceção explícita para esse shim
+  (`BLACK2_SHIM_COPIES`). A checagem de "substituto" o descartava porque ele chama outras funções do jogo.
+- **Os asm do boot:** `sdk/bw2/asm_bw2.c` traz corpos C para os asm do pokebw2 que o boot alcança:
+  - `MIi_CpuClearFast`, `MI_CpuComp8` e `OSi_CpuClear32`;
+  - os registros de cache e de proteção do CP15;
+  - `OS_GetDTCMAddress`;
+  - o RC4 e o SHA-1 (`sha1_block`);
+  - o leitor de NARC do GFL (`ArchiveMoveImageTop`).
+
+  Os outros (troca de contexto, que o `sdk/os_thread.c` substitui; exceções; SHA-1 do TWL; espera do microfone)
+  continuam como stubs nomeados. As funções ficam escritas por extenso, porque o `bootlink.py` lê as definições
+  no texto: uma macro que gera funções deixa o stub no lugar e duplica o nome no link.
+- **PXI:** o `pxi_fifo.c` do pokebw2 guarda a tabela de callbacks como `static`, enquanto o `sdk/pxi.c` lê a sua
+  (global no BW1). O `sdk/bw2/pxi_bw2.c` dá o `PXI_SetFifoRecvCallback` sobre a tabela do port. Sem ele, o
+  callback do `PM_Init` não era visto, a resposta do ARM7 voltava com o bit de erro e o `PMi_WaitBusy` girava
+  para sempre.
+- **`PMi_WaitBusy`:** o laço só lê o `OS_GetProcMode` entre os testes da trava. No DS, a interrupção da FIFO chega
+  no meio do laço. No port, a interrupção espera um ponto seguro, então no BW2 o `OS_GetProcMode` é um ponto
+  seguro (`sdk/os_irq.c`, fora de handlers). O BW1 não muda.
+- **Onde roda:** o jogo acessa os registradores por endereço fixo, o que exige o espaço do DS mapeado na
+  identidade. Isso vale para o módulo wasm32, que é o que vai para o APK. No x86-64 nativo, o executável linka sem
+  indefinidos, mas não roda: entra no `NitroMain` e cai no primeiro acesso a `REG_IME`. O BW1 também só confere
+  uma recusa limpa em LP64.
+- **wasm32:** com o toolchain do wasi-sdk, o mesmo alvo gera `eidos_bw2_boot.wasm`, com as opções de memória,
+  imports e heap do `eidos_boot` do BW1. Os links relocáveis usam o `wasm-ld`. O módulo importa só a interface do
+  host do Eidos, a WASI e o SDL. O programa do `host/` (o mesmo do BW1) o converte com wasm2c e o roda.
+- **Janela:** com o SDL3 (`EIDOS_BW2_WINDOW`, ligado quando o `cmake/sdl3.cmake` o encontra), as duas telas
+  aparecem empilhadas (composição do `g2d_hw_render_dsmem`).
+  - Teclado: setas; Z = A, X = B, A = Y, S = X; Q = L, W = R; Enter = START; Shift direito = SELECT.
+  - Clique ou toque na tela de baixo é a caneta.
+- **Até onde chega:** com uma raiz de dados vazia, o boot roda o `SystemInit` inteiro (OS, PXI e o ARM7 de
+  mentira, o gerenciador de energia, os heaps). Ele para no `FS_LoadOverlay` do overlay 12, cuja imagem vem da
+  ROM do jogador. O job `bw2-module` do CI confere exatamente essa parada. O próximo passo é a instalação do BW2
+  (escolher a ROM e extrair `extract/` com os overlays), que o `install/` do BW1 faz para o Black.
+
 ## Mapa das referências do Eidos
 
 O Eidos cita funções do Black em três lugares: os arquivos do aletheia listados no `cmake/`, os `stubs/reimpl_<endereço>.c`

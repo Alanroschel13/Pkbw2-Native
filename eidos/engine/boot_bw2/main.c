@@ -11,9 +11,15 @@
  *     eidos_bw2_boot <data root> [frames]
  *
  * The data root holds the player's extract (extract/, tools/extract or the
- * installer's).  The run stops after `frames` frames (default 600) with
- * exit status 0, or earlier at a panic (sdk/panic.c), which names the stub
- * or the check that stopped it: how far the boot gets.
+ * installer's).  The run stops after `frames` frames (0, the default with a
+ * window: never; 600 without), or earlier at a panic (sdk/panic.c), which
+ * names the stub or the check that stopped it: how far the boot gets.
+ *
+ * With SDL3 (EIDOS_BW2_WINDOW) the two screens show in a window, one above
+ * the other, and the keyboard and the pointer drive the buttons and the
+ * touch panel: arrows, Z = A, X = B, A = Y, S = X, Q = L, W = R, Enter =
+ * START, right Shift = SELECT; a click or a touch on the lower screen is the
+ * stylus.  On Android a touch is the pointer (SDL's touch-mouse events).
  */
 
 #include <stdio.h>
@@ -27,6 +33,12 @@
 #include "overlay_image.h"
 #include "frame.h"
 #include "hw3d.h"
+#include "input.h"
+#include "g2d.h"
+
+#if defined(EIDOS_BW2_WINDOW)
+#include <SDL3/SDL.h>
+#endif
 
 void NitroMain(void);
 void bw_boot_link_init(void);
@@ -35,14 +47,110 @@ extern const BwOvlImageSet bw_ovl_set_bw2;
 static EidosFrameLoop g_loop;
 static u8 g_top[256 * 192 * 4];
 static u8 g_bottom[256 * 192 * 4];
+#if defined(EIDOS_BW2_WINDOW)
+static u64 g_limit = 0;
+static SDL_Window *g_window;
+static SDL_Renderer *g_renderer;
+static SDL_Texture *g_texture;
+static u8 g_screens[256 * 384 * 4];
+static u64 g_next_ms;
+
+static int bw2_window_open(void)
+{
+    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) {
+        fprintf(stderr, "eidos_bw2_boot: SDL_Init: %s\n", SDL_GetError());
+        return -1;
+    }
+    g_window = SDL_CreateWindow("eidos - Black 2", 512, 768, SDL_WINDOW_RESIZABLE);
+    g_renderer = g_window != NULL ? SDL_CreateRenderer(g_window, NULL) : NULL;
+    g_texture = g_renderer != NULL ? SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_RGBA32,
+                                                       SDL_TEXTUREACCESS_STREAMING, 256, 384)
+                                   : NULL;
+    if (g_texture == NULL) {
+        fprintf(stderr, "eidos_bw2_boot: no window: %s\n", SDL_GetError());
+        return -1;
+    }
+    SDL_SetTextureScaleMode(g_texture, SDL_SCALEMODE_NEAREST);
+    return 0;
+}
+
+/* The host's buttons and stylus for the next frame. */
+static void bw2_window_input(void)
+{
+    static const struct { SDL_Scancode sc; u32 key; } map[] = {
+        { SDL_SCANCODE_UP, BW_KEY_UP }, { SDL_SCANCODE_DOWN, BW_KEY_DOWN },
+        { SDL_SCANCODE_LEFT, BW_KEY_LEFT }, { SDL_SCANCODE_RIGHT, BW_KEY_RIGHT },
+        { SDL_SCANCODE_Z, BW_KEY_A }, { SDL_SCANCODE_X, BW_KEY_B },
+        { SDL_SCANCODE_A, BW_KEY_Y }, { SDL_SCANCODE_S, BW_KEY_X },
+        { SDL_SCANCODE_Q, BW_KEY_L }, { SDL_SCANCODE_W, BW_KEY_R },
+        { SDL_SCANCODE_RETURN, BW_KEY_START }, { SDL_SCANCODE_RSHIFT, BW_KEY_SELECT },
+    };
+    BwInputState in = { 0 };
+    SDL_Event ev;
+    const bool *keys;
+    float mx, my;
+    int w = 1, h = 1;
+    size_t i;
+
+    while (SDL_PollEvent(&ev)) {
+        if (ev.type == SDL_EVENT_QUIT) {
+            exit(0);
+        }
+    }
+    keys = SDL_GetKeyboardState(NULL);
+    for (i = 0; i < sizeof map / sizeof map[0]; i++) {
+        if (keys[map[i].sc]) {
+            in.buttons |= map[i].key;
+        }
+    }
+    SDL_GetWindowSize(g_window, &w, &h);
+    if ((SDL_GetMouseState(&mx, &my) & SDL_BUTTON_LMASK) != 0 && w > 0 && h > 0) {
+        int x = (int)(mx * 256.0f / (float)w);
+        int y = (int)(my * 384.0f / (float)h) - 192;
+        if (y >= 0) {
+            in.touch = 1;
+            in.touch_x = x;
+            in.touch_y = y;
+        }
+    }
+    bw_input_set_host(&in);
+}
+
+/* The two screens composed from the DS's registers and memory, shown. */
+static void bw2_window_present(void)
+{
+    u32 unsupported[2];
+    u64 now;
+
+    g2d_hw_render_dsmem(g3d_hw_frame(), g_screens, g_screens + 256 * 192 * 4, unsupported);
+    SDL_UpdateTexture(g_texture, NULL, g_screens, 256 * 4);
+    SDL_RenderClear(g_renderer);
+    SDL_RenderTexture(g_renderer, g_texture, NULL, NULL);
+    SDL_RenderPresent(g_renderer);
+    /* about 60 frames a second */
+    now = SDL_GetTicks();
+    if (g_next_ms > now) {
+        SDL_Delay((u32)(g_next_ms - now));
+    }
+    g_next_ms = (g_next_ms > now ? g_next_ms : now) + 16;
+}
+#else
 static u64 g_limit = 600;
+#endif
 
 /* OS_Halt's hook: one frame passes, and the run ends at its limit. */
 static void bw2_frame(void *user)
 {
     (void)user;
+#if defined(EIDOS_BW2_WINDOW)
+    bw2_window_input();
+#endif
+    bw_input_frame();
     eidos_frame_run_one(&g_loop);
-    if (eidos_frame_count(&g_loop) >= g_limit) {
+#if defined(EIDOS_BW2_WINDOW)
+    bw2_window_present();
+#endif
+    if (g_limit != 0 && eidos_frame_count(&g_loop) >= g_limit) {
         printf("eidos_bw2_boot: %llu frames\n", (unsigned long long)g_limit);
         fflush(stdout);
         exit(0);
@@ -57,6 +165,11 @@ int main(int argc, char **argv)
         fprintf(stderr, "usage: eidos_bw2_boot <data root> [frames]\n");
         return 2;
     }
+#if defined(EIDOS_BW2_WINDOW)
+    if (bw2_window_open() != 0) {
+        return 2;
+    }
+#endif
     bw_set_data_root(argv[1]);
     if (argc > 2) {
         g_limit = strtoull(argv[2], NULL, 10);
@@ -64,6 +177,7 @@ int main(int argc, char **argv)
     /* The overlays load through FS_LoadOverlay like the game's own. */
     bw_ovl_install(&bw_ovl_set_bw2, sizeof(void *) > 4 ? BW_DATA_ALLOW_UNRELOCATED : 0);
     bw_port_reset();
+    bw_input_reset();
     g3d_hw_reset();
     bw_boot_link_init();
     eidos_frame_init(&g_loop, &hooks, g_top, g_bottom);

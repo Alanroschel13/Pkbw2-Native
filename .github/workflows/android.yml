@@ -110,14 +110,15 @@ jobs:
           fi
           # sdk/boot/*.c is compiled into the boot: its names must be cut
           # from the pokebw2 units, or the link sees them twice.
-          for name in OS_InitException DWC_ClearError GX_ResetBankForBG; do
+          for name in OS_InitException DWC_ClearError GX_ResetBankForBG PXI_SetFifoRecvCallback; do
             grep -qE "[[:space:],]$name(,|\$)" "$plan/boot_cuts.txt" \
               || { echo "$name, defined in sdk/boot, was not cut"; exit 1; }
           done
           # The port's Black spellings take their Black 2 names, through the
           # address table: never the function at the same address in Black 2.
           for pair in "sub_02030734 GFL_HeapAllocate" "func_02030F04 GFL_TCBExManagerGetReadyTask" \
-                      "func_0206CB8C NNSi_G3dFuncSbc_NODEMIX"; do
+                      "func_0206CB8C NNSi_G3dFuncSbc_NODEMIX" \
+                      "func_020884A4 PXI_InitFifo"; do
             grep -qx "#define $pair" "$plan/gamespell.h" \
               || { echo "gamespell.h lacks: $pair"; exit 1; }
           done
@@ -250,3 +251,66 @@ jobs:
               ../build/bw2/undefined.txt; then
             echo "an overlay data name the boot reads is unbound"; exit 1
           fi
+
+  bw2-module:
+    # The Black 2 module (wasm32), the host program over it, and the boot run
+    # up to the first file it needs from the player's ROM (eidos/docs/port-bw2.md,
+    # "O executável do Black 2").
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    env:
+      POKEBW2_REV: 0d9be105b563c48dbff260a1e8d2e127f91ae35b
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch pokebw2 and the toolchains
+        run: |
+          git init -q build/pokebw2
+          git -C build/pokebw2 fetch -q --depth 1 https://github.com/fuddlesworth/pokebw2.git "$POKEBW2_REV"
+          git -C build/pokebw2 checkout -q FETCH_HEAD
+          # wasi-sdk, binaryen and wasm2c (pinned and checked by SHA-256)
+          python3 -I eidos/tools/fetch_wasm.py
+          # SDL3 for the host program, built from its pinned source
+          python3 -I eidos/tools/fetch_sdl.py --flavor source --build --tag linux-gcc-64
+      - name: Build the Black 2 module
+        working-directory: eidos
+        run: |
+          eval "$(python3 -I tools/fetch_wasm.py --locate)"
+          # the module's SDL calls are the host's imports: SDL's headers only
+          # (EIDOS_SDL_FETCH takes them from fetch_sdl.py's MinGW package)
+          cmake -S . -B ../build/bw2w \
+            -DCMAKE_TOOLCHAIN_FILE="$WASI_SDK_PREFIX/share/cmake/wasi-sdk-p1.cmake" \
+            -DWASI_SDK_PREFIX="$WASI_SDK_PREFIX" \
+            "-DCMAKE_C_FLAGS=-O2 -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -D_GNU_SOURCE" \
+            -DPOKEBW2_ROOT="$PWD/../build/pokebw2" -DEIDOS_SDL_FETCH=ON
+          cmake --build ../build/bw2w --target eidos_bw2_boot -j "$(nproc)"
+          module=../build/bw2w/eidos_bw2_boot.wasm
+          # nothing of the game is left to import: only the host's interface,
+          # WASI and SDL
+          python3 -I - "$module" <<'PY'
+          import sys
+          sys.path.insert(0, "tools")
+          import wasm_imports
+          mods = sorted({m for m, _ in wasm_imports.imports(sys.argv[1])})
+          print("imported modules:", mods)
+          extra = set(mods) - {"eidos", "env", "wasi_snapshot_preview1"}
+          sys.exit("unexpected import modules: %s" % sorted(extra) if extra else 0)
+          PY
+      - name: Run the Black 2 boot in the host program
+        working-directory: eidos
+        run: |
+          eval "$(python3 -I tools/fetch_wasm.py --locate)"
+          sdl="$(python3 -I tools/fetch_sdl.py --locate source --tag linux-gcc-64 | tail -1)"
+          cmake -S host -B ../build/bw2h -DEIDOS_WASM_MODULE="$PWD/../build/bw2w/eidos_bw2_boot.wasm" \
+            -DWABT_ROOT="$WABT_ROOT" -DWASM2C="$WASM2C" -DWASM_OPT="$WASM_OPT" \
+            -DSDL3_PREFIX="$sdl" -DCMAKE_C_FLAGS=-O1
+          cmake --build ../build/bw2h -j "$(nproc)"
+          # An empty data root: the boot runs NitroMain's SystemInit (OS, PXI and
+          # the ARM7 stand-in, the power manager, the heaps) and stops at the first
+          # overlay, whose image comes from the player's ROM.
+          mkdir -p ../build/bw2-empty
+          SDL_VIDEO_DRIVER=dummy SDL_AUDIO_DRIVER=dummy timeout -s KILL 300 \
+            ../build/bw2h/eidos ../build/bw2-empty 120 > ../build/bw2-run.log 2>&1 || true
+          grep -v '^  frame\|^\.\./build\|^/lib' ../build/bw2-run.log | tail -20
+          grep -q 'eidos_bw2_boot: NitroMain' ../build/bw2-run.log
+          grep -q 'FS_LoadOverlay.*overlay 12: copying the image' ../build/bw2-run.log \
+            || { echo "the boot did not reach the first overlay"; exit 1; }
