@@ -165,6 +165,8 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
 # the game objects; the partial link below combines them with port support.
 file(STRINGS ${EIDOS_BW2_DIR}/boot_matched.txt _bw2_matched)
 set(_bw2_copies_dir ${CMAKE_BINARY_DIR}/bw2copies)
+# OVERLAY_ID(n) as the number n (sdk/bw2/overlay_ids.h), in every pokebw2 unit's wrapper
+set(EIDOS_BW2_OVERLAY_IDS_H ${CMAKE_CURRENT_SOURCE_DIR}/sdk/bw2/overlay_ids.h)
 set(_bw2_gen ${CMAKE_BINARY_DIR}/bw2gen)
 set(_bw2_cut_list ${EIDOS_BW2_DIR}/boot_cuts.txt)
 set(_bw2_copies)
@@ -192,6 +194,7 @@ foreach(src ${_bw2_matched})
 #define __declspec(x)
 #endif
 #include \"${_hdr}\"
+#include \"${EIDOS_BW2_OVERLAY_IDS_H}\"
 #include \"${_copy}\"
 ")
     set_source_files_properties(${_wrap} PROPERTIES INCLUDE_DIRECTORIES "${_src_dir}")
@@ -205,6 +208,19 @@ add_custom_target(eidos_bw2_boot_copies DEPENDS ${_bw2_copies})
 # The generate reads the port's own sources (port_sources.txt) and, for the
 # implicit declarations, the headers under pokebw2's include directories
 # (closure.included_declarations): both are its inputs.
+# The overlays' trampolines (tools/ovlink.py, below): the boot's calls into
+# overlay code reach them, so the generate stubs none of those names.
+option(EIDOS_BW2_OVERLAYS "Compile the Black 2 overlays" ON)
+set(_bw2_ovl ${CMAKE_BINARY_DIR}/bw2ovl)
+set(_bw2_overlay_names)
+set(_bw2_overlay_names_args)
+if(EIDOS_BW2_OVERLAYS)
+    # and the overlays' data a boot file names (ovl_boot_data.txt), which
+    # the boot reads at its DS address
+    set(_bw2_overlay_names ${_bw2_ovl}/ovl_tramp_names.txt ${_bw2_ovl}/ovl_boot_data.txt)
+    set(_bw2_overlay_names_args --overlay-names ${_bw2_ovl}/ovl_tramp_names.txt
+        --overlay-data ${_bw2_ovl}/ovl_boot_data.txt)
+endif()
 file(STRINGS ${EIDOS_BW2_DIR}/port_sources.txt _bw2_port_sources)
 file(STRINGS ${EIDOS_BW2_DIR}/boot_asm_subst.txt _bw2_asm_sources)
 set(_bw2_support_sources ${_bw2_port_sources} ${_bw2_asm_sources})
@@ -239,8 +255,9 @@ add_custom_command(
             --shim-sources ${EIDOS_BW2_DIR}/shim_sources.txt
             --port-sources ${EIDOS_BW2_DIR}/port_sources.txt
             --define EIDOS_HEAP_MATCHED=0
+            ${_bw2_overlay_names_args}
             --out-dir ${_bw2_gen}
-    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/bootlink.py
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/bootlink.py ${_bw2_overlay_names}
             ${CMAKE_CURRENT_SOURCE_DIR}/tools/closure.py
             ${CMAKE_CURRENT_SOURCE_DIR}/tools/ovlink.py
             ${CMAKE_CURRENT_SOURCE_DIR}/tools/gamecut.py
@@ -351,9 +368,7 @@ endif()
 # BUGFIX) and compiled through a wrapper that includes its header first, with
 # the boot's include path and switches.  The link into the module comes next
 # (docs/handoff-bw2.md, step 3).
-option(EIDOS_BW2_OVERLAYS "Compile the Black 2 overlays" ON)
 if(EIDOS_BW2_OVERLAYS)
-    set(_bw2_ovl ${CMAKE_BINARY_DIR}/bw2ovl)
     file(MAKE_DIRECTORY ${_bw2_ovl})
     # every other C source of the link: the boot's units and the port's
     set(_bw2_ovl_link ${_bw2_matched} ${_bw2_support_sources} ${_bw2_platform_sources})
@@ -370,11 +385,26 @@ if(EIDOS_BW2_OVERLAYS)
     if(NOT _rc EQUAL 0)
         message(FATAL_ERROR "EIDOS_BW2: tools/ovlink.py failed (${_rc}):\n${_err}")
     endif()
+    # What the plan reads: the tools it imports, the lists, pokebw2's config
+    # and the units themselves (a new call in a unit changes its header).
+    file(GLOB_RECURSE _bw2_ovl_config CONFIGURE_DEPENDS
+        ${POKEBW2_ROOT}/config/${EIDOS_BW2_VERSION}/*.yaml
+        ${POKEBW2_ROOT}/config/${EIDOS_BW2_VERSION}/*.txt)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
         ${CMAKE_CURRENT_SOURCE_DIR}/tools/ovlink.py ${CMAKE_CURRENT_SOURCE_DIR}/tools/closure.py
         ${CMAKE_CURRENT_SOURCE_DIR}/tools/bw2_manifest.py ${CMAKE_CURRENT_SOURCE_DIR}/tools/bw2_gametree.py
-        ${CMAKE_CURRENT_SOURCE_DIR}/tools/ovlink_exclusions_bw2.txt)
+        ${CMAKE_CURRENT_SOURCE_DIR}/tools/armdata.py ${CMAKE_CURRENT_SOURCE_DIR}/tools/gametree.py
+        ${CMAKE_CURRENT_SOURCE_DIR}/tools/overlay_table.py ${CMAKE_CURRENT_SOURCE_DIR}/tools/alcache.py
+        ${CMAKE_CURRENT_SOURCE_DIR}/tools/gamecut.py
+        ${CMAKE_CURRENT_SOURCE_DIR}/tools/armdata_exclusions.txt
+        ${CMAKE_CURRENT_SOURCE_DIR}/tools/ovlink_exclusions_bw2.txt
+        ${_bw2_ovl_config})
     file(STRINGS ${_bw2_ovl}/ovl_units.txt _bw2_ovl_units)
+    foreach(line ${_bw2_ovl_units})
+        string(REPLACE "|" ";" parts "${line}")
+        list(GET parts 1 src)
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${src})
+    endforeach()
     set(_bw2_ovl_wrappers)
     foreach(line ${_bw2_ovl_units})
         string(REPLACE "|" ";" parts "${line}")
@@ -406,6 +436,7 @@ if(EIDOS_BW2_OVERLAYS)
 #define __declspec(x)
 #endif
 #include \"${hdr}\"
+#include \"${EIDOS_BW2_OVERLAY_IDS_H}\"
 #include \"${_copy}\"
 ")
         set_source_files_properties(${_wrap} PROPERTIES INCLUDE_DIRECTORIES "${_src_dir}")
@@ -421,9 +452,12 @@ if(EIDOS_BW2_OVERLAYS)
     if(MSVC)
         target_compile_options(eidos_bw2_overlays PRIVATE /UBUGFIX)
     else()
-        # -fshort-wchar: the DS's wchar_t is 16 bits (lib/nitro mb_wm.c fills
-        # a u16 array from L"multiboot"); no unit calls the C library's
-        # wide-character functions.
+        # -fshort-wchar: the DS's wchar_t is 16 bits, and L"" literals take
+        # that type here too (lib/nitro mb_wm.c fills a u16 array from
+        # L"multiboot").  The type itself is already pokebw2's own
+        # (include/stddef.h, unsigned short), and the wide-string calls the
+        # DWC units make (wcslen, wcscpy) go to MSL's (msl_renames.cmake),
+        # so nothing reaches the C library's wchar_t.
         target_compile_options(eidos_bw2_overlays PRIVATE -UBUGFIX -fshort-wchar
             -fno-strict-aliasing -fwrapv -w
             -Wno-error=int-conversion -Wno-error=incompatible-pointer-types
@@ -431,4 +465,46 @@ if(EIDOS_BW2_OVERLAYS)
     endif()
     list(LENGTH _bw2_ovl_wrappers _bw2_ovl_n)
     message(STATUS "EIDOS_BW2: ${_bw2_ovl_n} pokebw2 units in eidos_bw2_overlays")
+
+    # The overlay registry's table from pokebw2's config
+    # (tools/bw2_overlay_table.py; docs/port-bw2.md, "A tabela de overlays").
+    set(_bw2_ovt ${_bw2_ovl}/overlay_table.c)
+    add_custom_command(
+        OUTPUT ${_bw2_ovt}
+        COMMAND ${_bw2_env} ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/bw2_overlay_table.py
+                --pokebw2 ${POKEBW2_ROOT} --version ${EIDOS_BW2_VERSION} --out ${_bw2_ovt}
+        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/bw2_overlay_table.py
+                ${CMAKE_CURRENT_SOURCE_DIR}/tools/overlay_table.py
+                ${CMAKE_CURRENT_SOURCE_DIR}/tools/ovlink.py
+                ${CMAKE_CURRENT_SOURCE_DIR}/tools/bw2_manifest.py ${_bw2_ovl_config}
+        COMMENT "Generating the Black 2 overlay table"
+        VERBATIM)
+    # ovlink's C: each overlay's stubs, data image and initialisers, the
+    # dispatch and the image set (bw_ovl_set_bw2)
+    file(STRINGS ${_bw2_ovl}/ovl_c.txt _bw2_ovl_c)
+    add_library(eidos_bw2_overlays_support OBJECT
+        ${_bw2_ovl_c} ${_bw2_ovl}/ovl_dispatch.c ${_bw2_ovl}/ovl_arm9_stubs.c ${_bw2_ovt})
+    set_target_properties(eidos_bw2_overlays_support PROPERTIES C_STANDARD 11 C_EXTENSIONS ON)
+    target_compile_definitions(eidos_bw2_overlays_support PRIVATE _DEFAULT_SOURCE EIDOS_FAMILY_BW2)
+    target_include_directories(eidos_bw2_overlays_support PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/sdk ${CMAKE_CURRENT_SOURCE_DIR}/stubs)
+
+    # The boot and the overlays in one relocatable link: no name defined
+    # twice, and the boot's calls into overlay code land on the dispatch.
+    if(TARGET eidos_bw2_boot_link)
+        set(_bw2_all_objects
+            "${_bw2_link_output};$<TARGET_OBJECTS:eidos_bw2_overlays>;$<TARGET_OBJECTS:eidos_bw2_overlays_support>")
+        set(_bw2_all_inputs ${EIDOS_BW2_DIR}/bw2_objects.rsp)
+        file(GENERATE OUTPUT ${_bw2_all_inputs}
+            CONTENT "\"$<JOIN:${_bw2_all_objects},\"\n\">\"\n")
+        set(_bw2_all_output ${EIDOS_BW2_DIR}/bw2_combined.o)
+        add_custom_command(OUTPUT ${_bw2_all_output}
+            COMMAND ${CMAKE_LINKER} -r -o ${_bw2_all_output} @${_bw2_all_inputs}
+            DEPENDS ${_bw2_all_inputs} ${_bw2_all_objects}
+            COMMENT "Linking the Black 2 boot and overlays"
+            VERBATIM)
+        add_custom_target(eidos_bw2_link DEPENDS ${_bw2_all_output})
+        add_dependencies(eidos_bw2_link eidos_bw2_boot_link
+            eidos_bw2_overlays eidos_bw2_overlays_support)
+    endif()
 endif()

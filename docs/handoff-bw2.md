@@ -128,7 +128,12 @@ Em ordem:
 3. **Overlays:** as 1225 unidades `ovNNN` via `ovlink.py`. Feito: o índice do pokebw2 no `ovlink.py`. São 261
    overlays e 1214 unidades, com 148 stubs e 11 unidades asm excluídas (DSProt e o `crypt.c` da DWC) ("Os overlays: o índice do pokebw2" em
    `docs/port-bw2.md`). Feito também: os 1213 objetos compilam no CI (alvo `eidos_bw2_overlays`, "Os overlays
-   compilados"). Falta gerar `bw_overlay_table_generated` do config do pokebw2 e linkar os overlays ao módulo.
+   compilados"). Feito também: a tabela de overlays gerada do config (`tools/bw2_overlay_table.py`, 344 overlays)
+   e o link dos overlays com o boot (`eidos_bw2_link`). Os nomes de outro overlay e os nomes declarados só em
+   headers viram trampolins ou ponteiros `bw_dsref`. Os dados de overlay que o boot lê entram por `--overlay-data`.
+   Restam 176 indefinidos, nenhum de outro overlay ("A tabela de overlays do Black 2" e "O link dos overlays com o
+   boot" em `docs/port-bw2.md`). Falta dar no-ops do port às funções DSProt: os inicializadores estáticos do ov165
+   são stubs.
 4. **APK:** levar o módulo ao `eidos/android/build.py` e publicar o APK do BW2 como artefato do CI.
 5. **Teste com ROM real:** só o dono tem a ROM. Validar `bw_rom_extract` num cartucho NDSi Enhanced (a região TWL
    deve ser ignorada) e ver até onde o boot chega.

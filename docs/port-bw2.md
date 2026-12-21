@@ -467,7 +467,72 @@ objeto. Ajustes que a compilação pediu:
 - `tools/ovlink_exclusions_bw2.txt`, a lista padrão para uma raiz do pokebw2: `dsprot_cipher_entry.c`, cujo header
   traz o `asm` de cache do DS Protect. São 12 unidades excluídas no total.
 
-O link dos overlays ao módulo, com a tabela de overlays gerada do config, é o passo seguinte.
+### A tabela de overlays do Black 2
+
+`tools/bw2_overlay_table.py` gera a `bw_overlay_table_generated` (`sdk/overlay.h`) a partir do config do pokebw2. Usa o
+mesmo emissor do BW1 (`overlay_table.emit`). O CMake a gera em `bw2ovl/overlay_table.c`.
+
+- Cada id do config tem uma linha: 344 overlays, de 0 a N-1, inclusive os que não têm código. A tabela é indexada
+  por id, como a do jogo.
+- O config não traz a tabela de overlays da ROM. O `file_id` é o próprio id, já que na FAT de uma ROM NDS os
+  arquivos de overlay vêm primeiro e em ordem de id. A palavra de compressão é 0. O port lê o arquivo
+  descomprimido (`extract/overlays_dec/y9_NNNN.bin`) e nunca usa esses dois campos.
+- Uma função é `MATCHED` quando uma unidade C do overlay a contém, e `OPEN` caso contrário (veneers do linker).
+  Nenhuma é `PRESENT`: quem responde pela presença são os overlays compilados.
+- Os inicializadores estáticos vêm das palavras da seção `.ctor` (`Pokebw2.sinits`). São 5, todos no ov165
+  (DSProt). A lista `KNOWN_SINIT` do BW1 só vale para o aletheia (`Aletheia.sinits`).
+- `sdk/bw2/overlay_ids.h` redefine `OVERLAY_ID(n)` como o número `n`. No pokebw2 ele é o endereço do símbolo de
+  linker `OVERLAY_<n>_ID`, que fica no endereço n. O header entra nos wrappers do boot e dos overlays, depois do
+  header de link.
+
+### O link dos overlays com o boot
+
+O alvo `eidos_bw2_link` junta com `ld -r` o boot (`boot_combined.o`), os 1213 objetos dos overlays e o suporte
+(`ovl_dispatch.c` com os trampolins, `ovl_arm9_stubs.c`, os `ovl_c.txt` e a tabela) em `bw2boot/bw2_combined.o`.
+O `ld -r` falha se dois objetos definem o mesmo nome. O CI roda esse alvo e põe um teto no número de indefinidos.
+
+- **Nomes de outro overlay:** o pokebw2 chama uma função de outro overlay pelo nome dela, onde o aletheia
+  escreveria `func_XXXXXXXX`. Com o índice do pokebw2, o `Link.address` usa o endereço desse outro overlay e a
+  chamada passa por um trampolim. Isso gera 3813 trampolins.
+- **Declarações nos headers:** o pokebw2 declara nos headers o que os arquivos do aletheia declaram em si mesmos.
+  Por isso, nomes que uma unidade usa sem chamar (uma função numa tabela, como `AspertiaCity_Init` em `gimmick.c`,
+  ou os dados de outro overlay, como `BAG_PROC_FUNCTIONS`) também contam como referências (`Link.header_refs`).
+  O symbols.txt diz se cada um é código ou dado (`Link.index_is_code`). Uma função ganha trampolim. Um dado é
+  lido pelo ponteiro `bw_dsref`, ligado no carregamento. Isso vale para as unidades dos overlays e para as fontes
+  do boot.
+- **Boot e overlays:** os trampolins são definidos pelo dispatch. O `ovl_tramp_names.txt` vai para o
+  `bootlink.py generate --overlay-names`, e o boot não gera stub para esses nomes (sem isso, o `ld -r` acusava
+  definições duplicadas). Os dados de overlay que o boot lê (`TITLE_PROC_FUNCTIONS` e outros 18) vêm em `ovl_boot_data.txt`
+  e vão para o `--overlay-data`. O boot os lê no endereço DS como constante de link (`(*bw_lc_X)`,
+  `bw_ds_ptr(endereço)`), já que a imagem do overlay é carregada ali.
+- **BW1 sem regressão:** tudo isso fica atrás de `CONFIG_INDEX` (só o pokebw2). O `ovlink --overlays ALL` do
+  aletheia gera os mesmos arquivos de antes.
+
+- **Janelas sobrepostas:** os overlays dividem faixas de endereço. O endereço de `TrainerAI_Think` (ov170) cai
+  dentro da janela do ov036. Com o índice do pokebw2, só o overlay que define o nome é dono dele
+  (`Link.foreign`), e só esse overlay ganha o alvo do trampolim (`_finish_stubs`). Sem essa regra, os stubs iam
+  de 149 para 26235.
+
+Resultado local: 176 indefinidos no objeto combinado, 149 stubs de overlay, e nenhum nome de outro overlay
+indefinido. Os que faltam:
+
+- bibliotecas TWL/DSi que o modo DS nunca chama (`CAMERA_*Core`, `DSPi_*`, `WCMi_Nwmif*`, `PhotoSign_*`);
+- chamadas de BIOS (`SVC_*`);
+- a camada de plataforma do Eidos (avatar, mods);
+- libc;
+- DSProt (`DSProt_Callbacks` chega a uma unidade pela macro `DSPROT_CHECKED_CALL`, que o scan não expande).
+
+Alguns indefinidos não são para stub, porque um stub entraria em pânico numa chamada real:
+
+- `bw_slot_arm9_020074D8` e `bw_slot_arm9_02018328`: o `ovlink` renomeia `SaveControl_GetMemoryLink` e
+  `BattleSetup_SetTrainerRotation` para slots ARM9 que o `bootlink` não emite;
+- `ov194_BackupMail` e `ov194_BackupRecords`: o `pokemon_trade_save.c` os define como `inline` do C99, que no gcc
+  não gera definição externa;
+- nomes que os overlays citam direto, sem os vínculos do boot: `SDK_AUTOLOAD_DTCM_START`, `__memcpy`,
+  `_u32_div_f`, `OS_IrqHandler`, `AutoloadCallback`, `New/Free/DumpBucketSet`, `gsCryptRSAEncryptBuffer` e
+  `bw_mod_manifest_publish_types`.
+
+O link do módulo (passo 4) resolve esses casos um a um. Os demais, TWL e DSProt, recebem stubs e no-ops.
 
 ## Mapa das referências do Eidos
 

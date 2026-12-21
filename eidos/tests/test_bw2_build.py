@@ -562,6 +562,98 @@ class OvlinkPokebw2Test(unittest.TestCase):
                "  ov001 excluded x.c: mwcc asm body"]
         self.assertEqual(self.ovlink.summary_lines(rep), rep[:5])
 
+    def test_sinits_from_the_ctor_words(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            al = self._index(Path(tmp), [], [(0x180, 0x111), (0x184, 0x221), (0x200, 0x999)])
+            al._sections = {5: {".ctor": {"start": 0x180, "end": 0x188}}}
+            # the .ctor words in table order, Thumb bit kept; other words are not initialisers
+            self.assertEqual(al.sinits(5), [0x111, 0x221])
+            al._sections = {5: {}}
+            self.assertEqual(al.sinits(5), [])
+
+    def test_other_overlay_name_resolves(self):
+        al = object.__new__(self.ovlink.Pokebw2)
+        al.sdk_by_name = {"FieldActor_AddWPosition": [(0x0215E9FC, "ov012")]}
+        link = object.__new__(self.ovlink.Link)
+        link.al = al
+
+        class Sc:
+            symbols = {}
+        # an ov036 unit naming ov012's function: its address there (a trampoline)
+        st = type("St", (), {"defs": {}, "ov": type("Ov", (), {"tag": "ov036"})()})()
+        self.assertEqual(link.address("FieldActor_AddWPosition", Sc(), st), 0x0215E9FC)
+
+    def test_header_declared_names_are_references(self):
+        # pokebw2 declares in headers: a function in a table and another
+        # overlay's data, used but never called, are still references,
+        # and the index says which of them is code
+        with tempfile.TemporaryDirectory() as tmp:
+            inc = Path(tmp) / "include"
+            inc.mkdir()
+            (inc / "g.h").write_text(
+                "void AspertiaCity_Init(void *m);\n"
+                "extern const int BAG_PROC_FUNCTIONS[3];\n", encoding="utf-8")
+            src = Path(tmp) / "src" / "gimmick.c"
+            src.parent.mkdir()
+            text = ('#include "g.h"\n'
+                    "static void *const t[] = { AspertiaCity_Init };\n"
+                    "const void *bag(void) { return BAG_PROC_FUNCTIONS; }\n")
+            src.write_text(text, encoding="utf-8")
+            sc = self.ovlink.Scan(str(src), text)
+            al = object.__new__(self.ovlink.Pokebw2)
+            al.sdk_by_name = {"AspertiaCity_Init": [(0x021EEC80, "ov112")],
+                              "BAG_PROC_FUNCTIONS": [(0x021A0000, "ov142")]}
+            al.sdk_at = {("ov112", 0x021EEC80): "AspertiaCity_Init"}
+            link = object.__new__(self.ovlink.Link)
+            link.al = al
+            link.link_defs = {}
+            link.link_heads = {}
+            link.state = {}
+            saved = list(self.ovlink.INCLUDE_DIRS)
+            self.ovlink.INCLUDE_DIRS[:] = [str(inc)]
+            try:
+                names = link.header_refs(sc, set())
+            finally:
+                self.ovlink.INCLUDE_DIRS[:] = saved
+            self.assertEqual(names, {"AspertiaCity_Init", "BAG_PROC_FUNCTIONS"})
+            self.assertTrue(link.index_is_code("AspertiaCity_Init"))
+            self.assertFalse(link.index_is_code("BAG_PROC_FUNCTIONS"))
+
+    def test_overlapping_window_is_not_the_owner(self):
+        # ov170's TrainerAI_Think sits inside ov036's window: ov036 neither
+        # owns the name nor gets a stub at its address
+        al = object.__new__(self.ovlink.Pokebw2)
+        al.sdk_by_name = {"TrainerAI_Think": [(0x0217F6B0, "ov170")],
+                          "Own": [(0x0217F700, "ov036")]}
+        link = object.__new__(self.ovlink.Link)
+        link.al = al
+        st = type("St", (), {"ov": type("Ov", (), {"tag": "ov036"})()})()
+        self.assertTrue(link.foreign("TrainerAI_Think", st))
+        self.assertFalse(link.foreign("Own", st))
+        self.assertFalse(link.foreign("Unknown", st))
+
+    def test_dsaddr_rebattle_count(self):
+        import dsaddr
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "src" / "field" / "script" / "script_trainer_script.c"
+            src.parent.mkdir(parents=True)
+            src.write_text("const int REBATTLE_TRAINER_COUNT = 12;\n"
+                           "static const u16 s[REBATTLE_TRAINER_COUNT] = { 0 };\n", encoding="utf-8")
+            out = Path(tmp) / "copy.c"
+            dsaddr.main([str(src), "-o", str(out)])
+            text = out.read_text(encoding="utf-8")
+            self.assertIn("enum { REBATTLE_TRAINER_COUNT = 12 };", text)
+            self.assertNotIn("const int REBATTLE_TRAINER_COUNT", text)
+            # the text gone from pokebw2 stops the build
+            src.write_text("const int REBATTLE_TRAINER_COUNT = 13;\n", encoding="utf-8")
+            with self.assertRaises(SystemExit):
+                dsaddr.main([str(src), "-o", str(out)])
+
+    def test_default_exclusions_for_pokebw2(self):
+        self.assertTrue(os.path.exists(self.ovlink.DEFAULT_OV_EXCLUSIONS_BW2))
+        names = self.ovlink.read_list(self.ovlink.DEFAULT_OV_EXCLUSIONS_BW2)
+        self.assertTrue(any(n.startswith("lib/dsprot/src/dsprot_cipher_entry.c") for n in names))
+
     def test_image_relocs_skip_the_c_units(self):
         with tempfile.TemporaryDirectory() as tmp:
             al = self._index(Path(tmp), [], [(0x104, 0x200), (0x204, 0x300)], units=[

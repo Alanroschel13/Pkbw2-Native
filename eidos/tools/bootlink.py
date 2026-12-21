@@ -1151,6 +1151,10 @@ def bw2_asm_spellings(rows):
 
 
 def generate(args):
+    overlay_names = set()
+    if getattr(args, "overlay_names", None):
+        with open(args.overlay_names, encoding="utf-8") as fh:
+            overlay_names = {line.strip() for line in fh if line.strip()}
     idx = closure.Index()
     load_member_addresses(idx)
     # pokebw2 keeps its headers under include directories: the prototypes of
@@ -1461,6 +1465,22 @@ def generate(args):
                 own = unit.scan.defined | unit.scan.macros if unit.scan else set()
                 unit.consts |= set(lcs) - own
         consts.update(lcs)
+    if getattr(args, "overlay_data", None):
+        # An overlay's data a boot file names (pokebw2's headers declare
+        # TITLE_PROC_FUNCTIONS): the overlay image is loaded at its DS
+        # address, so the file reads it there, as a link constant
+        # (`#define X (*bw_lc_X)`, bw_lc_X = bw_ds_ptr(address)).
+        with open(args.overlay_data, encoding="utf-8") as fh:
+            ov_data = {p[0]: int(p[1], 16) for p in
+                       (line.split() for line in fh) if len(p) == 2}
+        for unit in units:
+            if unit.rel is None or unit.scan is None:
+                continue
+            own = unit.scan.defined | unit.scan.macros | unit.scan.statics
+            used = {n for n in ov_data if n in unit.scan.used and n not in own}
+            for n in used:
+                consts[n] = ov_data[n]
+            unit.consts |= used
     for unit in units:
         for name, addr, kind, klass in refs_of(unit):
             if name in data_bound:
@@ -1532,6 +1552,11 @@ def generate(args):
             stub_name[key] = sorted(names)[0]
         name = stub_name[key]
         addr = None if isinstance(key, str) else key
+        if name in overlay_names:
+            # The overlays' dispatch defines it (a trampoline into the overlay
+            # loaded at its address; tools/ovlink.py): the full link resolves
+            # the boot's call there.
+            continue
         if name in defined:
             # The chosen stub name is already a definition in this link (a
             # compiled unit or a shim): the asm file's spelling is that
@@ -1967,6 +1992,12 @@ def main(argv=None):
     g.add_argument("--gamespell",
                    help="src/game: tools/gamespell.py's header, the port's old "
                         "spellings of game functions")
+    g.add_argument("--overlay-names",
+                   help="tools/ovlink.py's ovl_tramp_names.txt: names the overlay "
+                        "dispatch defines, which get no boot stub")
+    g.add_argument("--overlay-data",
+                   help="tools/ovlink.py's ovl_boot_data.txt: overlay data the boot's "
+                        "files name, read through (*bw_lc_NAME) at its DS address")
     g.add_argument("--armdata-header",
                    help="tools/armdata.py's forced-include header: the data names it binds")
     g.add_argument("--arm9-image",

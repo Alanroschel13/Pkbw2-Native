@@ -1345,6 +1345,11 @@ class Overlay:
 class Aletheia:
     CONFIG_INDEX = False        # aletheia: layout.json and the asm listing
 
+    def sinits(self, oid):
+        """The overlay's static initialisers, in table order (Black's are
+        recorded in tools/overlay_table.py)."""
+        return list(overlay_table.KNOWN_SINIT.get(oid, []))
+
     def __init__(self, root):
         self.root = root
         with open(os.path.join(root, "layout", "layout.json"), encoding="utf-8") as fh:
@@ -1555,6 +1560,7 @@ class Pokebw2(Aletheia):
         self._thumb = {}            # overlay id -> {addr}
         self._name_at = {}          # addr -> first symbol named there
         self._c_ranges = {}         # overlay id -> [(start, end)] of its C units
+        self._sections = {}         # overlay id -> {section: {start, end, ...}}
         for mod in manifest["modules"]:
             region = "ov%03d" % mod["id"] if mod["kind"] == "overlay" else "arm9"
             # By name: every symbol (a name the C uses resolves to it); by
@@ -1569,6 +1575,7 @@ class Pokebw2(Aletheia):
                 continue
             oid = mod["id"]
             self.overlays[oid] = Overlay(self._overlay_row(oid, mod["sections"]))
+            self._sections[oid] = mod["sections"]
             self._funcs[oid] = {f["addr"]: f["name"] for f in mod["functions"]}
             self._thumb[oid] = {f["addr"] for f in mod["functions"] if f.get("mode") == "thumb"}
             # The C units' sections: their pointer words are the C's own
@@ -1676,6 +1683,15 @@ class Pokebw2(Aletheia):
 
     def data_object_relocs(self, oid):
         return self._image_relocs(oid)
+
+    def sinits(self, oid):
+        """The overlay's static initialisers: the words of its .ctor section
+        (relocs.txt), in table order, Thumb bit kept."""
+        sect = self._sections.get(oid, {}).get(".ctor")
+        if not sect:
+            return []
+        relocs = self._relocs(oid)
+        return [relocs[a] for a in range(sect["start"], sect["end"], 4) if a in relocs]
 
 
 def index_class(root):
@@ -1819,6 +1835,7 @@ class Link:
         self._read_link()
         self.state = {}
         self.tramps = {}           # plain name -> addr
+        self.boot_data = {}        # overlay data a boot file names -> addr
         self.tramp_users = {}      # plain name -> ids of the overlays that call it
         self.arm9_needs = {}       # name -> (addr or None, defined by link?)
         self.arm9_stub = {}        # name -> addr or None
@@ -2006,10 +2023,8 @@ class Link:
             # ownership is worked out again, and the overlay's header (which
             # is written later) then carries the right renames.
             self._owners(st)
-            for k in range(ov.sinit_count):
-                addrs = overlay_table.KNOWN_SINIT.get(oid, [])
-                if k < len(addrs):
-                    st.known.add(addrs[k])
+            for a in self.al.sinits(oid)[:ov.sinit_count]:
+                st.known.add(a)
 
     def _port_standins(self, oid, st):
         """Port C in stubs/ov/ for one overlay, two kinds:
@@ -2319,6 +2334,31 @@ class Link:
                     if rg == ov.tag:
                         st.at.setdefault(ad, n)
 
+    def header_refs(self, sc, refs):
+        """The names a unit uses that only its headers declare (pokebw2)."""
+        inc = closure.included_declarations(
+            sc.path, (os.path.join(closure.EIDOS_ROOT, "sdk"),) + tuple(INCLUDE_DIRS))
+        local = sc.defined | sc.statics | sc.macros | set(sc.typedefs) | C_RESERVED
+        return {n for n in (sc.used & inc) - local - refs - set(MWCC_BUILTINS)
+                if n in self.al.sdk_by_name or n in self.link_defs
+                or any(n in o.defs for o in self.state.values())}
+
+    def foreign(self, name, st):
+        """Whether pokebw2's symbols put `name` only in other overlays: its
+        address can still fall in this overlay's window (ov170's
+        TrainerAI_Think inside ov036's), but it is not this overlay's."""
+        if not self.al.CONFIG_INDEX:
+            return False
+        hits = self.al.sdk_by_name.get(name, [])
+        return bool(hits) and all(rg.startswith("ov") and rg != st.ov.tag for _a, rg in hits)
+
+    def index_is_code(self, name):
+        """Whether pokebw2's symbols list a header-declared name as code."""
+        hits = self.al.sdk_by_name.get(name, [])
+        if hits:
+            return any((rg, ad) in self.al.sdk_at for ad, rg in hits)
+        return name in self.link_defs and self.link_heads.get(name) is not None
+
     def universe(self, name):
         if name in MWCC_BUILTINS:
             return True
@@ -2348,6 +2388,14 @@ class Link:
         arm = [ad for ad, rg in hits if not rg.startswith("ov")]
         if arm:
             return arm[0]
+        if self.al.CONFIG_INDEX:
+            # pokebw2 names another overlay's function by its own name
+            # (aletheia spells such a call func_XXXXXXXX): its address there,
+            # reached through a trampoline.  A name two overlays define is
+            # read as the first of them in id order (Pokebw2 lists them so).
+            other = [ad for ad, rg in hits if rg.startswith("ov")]
+            if other:
+                return other[0]
         m = re.match(r"^ov(\d{3})_id$", name)
         if m:
             # The linker's overlay id symbol, its value the overlay number:
@@ -2441,6 +2489,14 @@ class Link:
             refs, implicit = sc.references(self.universe)
             implicit = set(implicit) | self._game_calls(sc, set(implicit))
             refs = set(refs) | implicit
+            hdr_names = set()
+            if self.al.CONFIG_INDEX:
+                # pokebw2 declares in headers what aletheia's files declare
+                # themselves: a name the unit uses without calling it (a
+                # function in a table, another overlay's data) is one of its
+                # references too.
+                hdr_names = self.header_refs(sc, refs)
+                refs |= hdr_names
             # An overlay id a macro pastes together (`ov##n##_id`, so the
             # scanner sees only the declaration): resolve every declared one.
             refs = refs | {n for n in sc.declared
@@ -2473,7 +2529,9 @@ class Link:
                     continue
                 addr = self.address(n, sc, st)
                 code = sc.is_code(n) or n in implicit
-                if addr is not None and ov.owns(addr):
+                if n in hdr_names:
+                    code = self.index_is_code(n)
+                if addr is not None and ov.owns(addr) and not self.foreign(n, st):
                     if code:
                         tgt = self.own_code(st, addr & ~1)
                         st.renames[n] = tgt
@@ -2869,7 +2927,8 @@ class Link:
         self.link_open_at = set()
         for sc in self.link_scans:
             refs, _imp = sc.references(self.universe)
-            for n in refs:
+            hdr = self.header_refs(sc, set(refs)) if self.al.CONFIG_INDEX else set()
+            for n in list(refs) + sorted(hdr):
                 if n in self.link_defs:
                     continue
                 addr = self.address(n, sc)
@@ -2879,7 +2938,7 @@ class Link:
                         self.link_open_at.add(addr & ~1)
                 if addr is None or addr < CONST_LIMIT or not self.al.in_any_window(addr):
                     continue
-                if sc.is_code(n):
+                if (self.index_is_code(n) if n in hdr else sc.is_code(n)):
                     if tramp_symbol(n) != n:
                         # (no forced header renames the name for a source
                         # outside the overlays: its call would link to the C
@@ -2889,6 +2948,11 @@ class Link:
                             "a C library function: only overlay sources can (HOST_NAMES)"
                             % (sc.path, n))
                     self.tramps.setdefault(n, addr & ~1)
+                elif n in hdr:
+                    # Another overlay's data a boot file names (pokebw2's
+                    # TITLE_PROC_FUNCTIONS): the boot link reads it at its DS
+                    # address (tools/bootlink.py generate --overlay-data).
+                    self.boot_data.setdefault(n, addr)
 
     # -- data and relocations ------------------------------------------------
 
@@ -2965,7 +3029,7 @@ class Link:
                     r["kind"] = "DATA"
             st.relocs.append(r)
         # Static initialisers.
-        for a in overlay_table.KNOWN_SINIT.get(ov.id, [])[:ov.sinit_count]:
+        for a in self.al.sinits(ov.id)[:ov.sinit_count]:
             st.sinits.append(self.own_code(st, a & ~1))
 
     def declared_signature(self, rid, addr, dname):
@@ -2990,8 +3054,14 @@ class Link:
         """Every known function of a compiled overlay that nothing defines is a
         stub; and every trampoline's target in a compiled overlay exists."""
         for name, addr in self.tramps.items():
+            owners = None
+            if self.al.CONFIG_INDEX:
+                # pokebw2's symbols name the overlay that defines it: the
+                # others whose window holds the address (ov036 over ov170's
+                # TrainerAI_Think) do not get a stub for it
+                owners = {rg for _a, rg in self.al.sdk_by_name.get(name, [])} or None
             for w in self.al.windows(addr):
-                if w in self.state:
+                if w in self.state and (owners is None or self.state[w].ov.tag in owners):
                     self.own_code(self.state[w], addr)
         for st in self.state.values():
             for a in sorted(st.known):
@@ -4002,6 +4072,14 @@ def main(argv=None):
         os.path.join(out, "ov%03d_link.c" % oid).replace("\\", "/") + "\n"
         for oid in link.ids))
     write_dispatch(link, os.path.join(out, "ovl_dispatch.c"), args.set_name)
+    # The game names the dispatch defines as trampolines: a boot link that
+    # also calls one leaves it to the dispatch instead of stubbing it
+    # (tools/bootlink.py generate --overlay-names; Black 2's cmake/bw2.cmake).
+    if link.al.CONFIG_INDEX:
+        write_if_changed(os.path.join(out, "ovl_tramp_names.txt"), "".join(
+            tramp_symbol(n) + "\n" for n in sorted(link.tramps)))
+        write_if_changed(os.path.join(out, "ovl_boot_data.txt"), "".join(
+            "%s 0x%08X\n" % (n, a) for n, a in sorted(link.boot_data.items())))
     write_arm9_stubs(link, os.path.join(out, "ovl_arm9_stubs.c"), args.arm9_stubs)
     write_if_changed(os.path.join(out, "ovl_units.txt"), "".join(x + "\n" for x in units))
     # What a re-run depends on beyond the tool: the overlays' shard
