@@ -136,6 +136,13 @@ u32 OS_RestoreInterrupts_IrqAndFiq(u32 state)
 
 u32 OS_GetCpsrIrq(void)
 {
+#if defined(EIDOS_FAMILY_BW2)
+    /* the same safe point as OS_GetProcMode, for PMi_WaitBusy's other method
+     * (PMi_ForceToPowerOff: IRQ_MASKED | IME_OFF, which tests this first) */
+    if (!g_in_irq) {
+        bw_os_poll();
+    }
+#endif
     return g_cpsr & OS_INTRMODE_IRQ_DISABLE;
 }
 

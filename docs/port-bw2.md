@@ -571,13 +571,14 @@ combinado (boot e overlays).
   Os outros (troca de contexto, que o `sdk/os_thread.c` substitui; exceções; SHA-1 do TWL; espera do microfone)
   continuam como stubs nomeados. As funções ficam escritas por extenso, porque o `bootlink.py` lê as definições
   no texto: uma macro que gera funções deixa o stub no lugar e duplica o nome no link.
+  O `tests/test_bw2_asm.c` (no CI) confere SHA-1, RC4, o laço do `CpuClearFast` e o leitor de NARC com vetores conhecidos.
 - **PXI:** o `pxi_fifo.c` do pokebw2 guarda a tabela de callbacks como `static`, enquanto o `sdk/pxi.c` lê a sua
   (global no BW1). O `sdk/bw2/pxi_bw2.c` dá o `PXI_SetFifoRecvCallback` sobre a tabela do port. Sem ele, o
   callback do `PM_Init` não era visto, a resposta do ARM7 voltava com o bit de erro e o `PMi_WaitBusy` girava
   para sempre.
 - **`PMi_WaitBusy`:** o laço só lê o `OS_GetProcMode` entre os testes da trava. No DS, a interrupção da FIFO chega
   no meio do laço. No port, a interrupção espera um ponto seguro, então no BW2 o `OS_GetProcMode` é um ponto
-  seguro (`sdk/os_irq.c`, fora de handlers). O BW1 não muda.
+  seguro (`sdk/os_irq.c`, fora de handlers). O `OS_GetCpsrIrq` também é, para o método do `PMi_ForceToPowerOff`. O BW1 não muda.
 - **Onde roda:** o jogo acessa os registradores por endereço fixo, o que exige o espaço do DS mapeado na
   identidade. Isso vale para o módulo wasm32, que é o que vai para o APK. No x86-64 nativo, o executável linka sem
   indefinidos, mas não roda: entra no `NitroMain` e cai no primeiro acesso a `REG_IME`. O BW1 também só confere
