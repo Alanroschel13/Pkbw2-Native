@@ -330,12 +330,14 @@ eventos do arquivo, que são o que o mod declara: `SAVE_CONTROL_StartSave` em `0
 `SaveControl_StartSave` em `0x020073AC`, com o evento `save.begin`. As 251 linhas dos overlays ficam fora da tabela
 por enquanto, e o relatório conta quantas. No BW1 nada muda.
 
-Com isso, o `generate` emite 32 slots (15 com evento) e pula 24. Os pulos são avisos, não param o link:
+Com isso, o `generate` emite 50 slots (21 com evento) e pula 6. Os pulos são avisos e não param o link. Nos 6, nada
+no link define o nome: `GameData_LoadBackup` (estático no BW2), `PML_MoveIsHM`, `DWCi_Init`, `WmReceiveFifo`,
+`WmDataSharingReceiveData` e `WmDataSharingSendDataSet`.
 
-| Motivo | Linhas |
-|---|---|
-| o protótipo não normaliza (tipos do pokebw2: `BattleSetup_Create`, `PokemonParty_*`, `WM_*`) | 18 |
-| nada no link define o nome (`GameData_LoadBackup` estático, `DWCi_Init`, `WmReceiveFifo`...) | 6 |
+Os protótipos dos slots usam os tipos dos headers do pokebw2 (`HeapID`, `PkmField`, `WMErrCode`). Esses headers ficam em
+`include/` e `lib/*/include`, e não ao lado da unidade como no aletheia. Por isso o `ovlink.py` procura um `#include "..."`
+primeiro na pasta do arquivo e depois em `ovlink.INCLUDE_DIRS`, que o `bootlink.py generate` preenche com os `-I` do
+`compile_flags.txt`. Sem isso, 18 linhas paravam em "prototype does not normalise". No BW1, a lista fica vazia.
 
 No BW2, o slot leva o endereço do BW2 no nome (`bw_slot_arm9_020073AC`). O `ovlink.py`, o `armdata.py` e o
 `sdk/mod_v6.c` (que tem fixo `bw_slot_arm9_0200C248`, o `MISC_SetBadge` do BW1) ainda usam os endereços do Black.

@@ -1079,6 +1079,9 @@ def slot_function(region_expr, addr, slot):
 def generate(args):
     idx = closure.Index()
     load_member_addresses(idx)
+    # pokebw2 keeps its headers under include directories: the prototypes of
+    # the declared rows name types from there (HeapID, PkmField, WMErrCode).
+    ovlink.INCLUDE_DIRS[:] = idx.include_dirs or []
     image = read_image(getattr(args, "arm9_image", None))
     pdir = args.plan_dir
     matched = read_list(os.path.join(pdir, "boot_matched.txt"))

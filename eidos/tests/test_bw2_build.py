@@ -212,6 +212,28 @@ class BuildOnPokebw2Test(unittest.TestCase):
             bootlink.DECLARED_SET = saved
 
 
+    def test_prototype_reads_types_from_include_dirs(self):
+        import ovlink
+        (self.root / "include" / "gfl").mkdir(parents=True)
+        (self.root / "include" / "gfl" / "heap.h").write_text(
+            "typedef unsigned short u16;\ntypedef u16 HeapID;\n", encoding="utf-8")
+        unit = self.root / "src" / "setup.c"
+        unit.write_text('#include "gfl/heap.h"\n\nvoid *Setup_Create(HeapID heapId) {\n    return 0;\n}\n',
+                        encoding="utf-8")
+        saved = list(ovlink.INCLUDE_DIRS)
+        try:
+            ovlink.INCLUDE_DIRS[:] = []
+            ovlink._INC_TYPEDEFS.clear()
+            self.assertIsNone(bootlink.definition_signature(str(unit), "Setup_Create"))
+            ovlink.INCLUDE_DIRS[:] = [str(self.root / "include")]
+            ovlink._INC_TYPEDEFS.clear()
+            self.assertEqual(bootlink.definition_signature(str(unit), "Setup_Create"),
+                             ("void *", ("unsigned short",)))
+        finally:
+            ovlink.INCLUDE_DIRS[:] = saved
+            ovlink._INC_TYPEDEFS.clear()
+
+
 class AddrmapTest(unittest.TestCase):
     BW1 = {("arm9", 0x02010000): {"region": "arm9", "addr": 0x02010000, "name": "OS_Same", "file": "x.c"},
            ("arm9", 0x02010100): {"region": "arm9", "addr": 0x02010100, "name": "GAME_Old", "file": "y.c"},
