@@ -863,10 +863,16 @@ def plan_game(args, idx, sources, seeds, unlisted, library, shims, shim_addrs, s
         with open(full, encoding="latin-1") as fh:
             text = fh.read()
         drop = []
-        for name, _hs, _bo, _be, is_asm in gamecut.functions(text):
+        for name, _hs, bo, be, is_asm in gamecut.functions(text):
             addr = defined_addr(idx, source, name)
             if port_defines(idx, name, addr, shims.defines, shim_addrs, lib_names):
                 drop.append(name)
+            elif is_asm and gamecut.inline_definition(name, text[bo + 1:be - 1]) is not None:
+                # sdk/inline/: the cut copy keeps the function with a C body
+                # (gamecut.inline_definition), so no sdk/asm file stands in.
+                asm_rows.append("%s inline %s %s" % (
+                    source, name, gamecut.inline_definition(name, text[bo + 1:be - 1])[1]
+                    .replace("\\", "/")))
             elif is_asm:
                 repl = asm_by_name.get(name)
                 if repl is None and addr is not None:
@@ -894,8 +900,11 @@ def plan_game(args, idx, sources, seeds, unlisted, library, shims, shim_addrs, s
     lines = [
         "closure from %d seeds: %d src/game translation units" % (len(seeds), len(sources)),
         "  functions cut because the port defines them: %d (boot_cuts.txt)" % ncut,
-        "  mwcc asm bodies cut: %d (%d with an sdk/asm replacement)"
-        % (len(asm_rows), sum(1 for r in asm_rows if " replaced-by " in r or " in-library " in r)),
+        "  mwcc asm bodies cut: %d (%d with an sdk/asm replacement)%s"
+        % (sum(1 for r in asm_rows if " inline " not in r),
+           sum(1 for r in asm_rows if " replaced-by " in r or " in-library " in r),
+           "; kept with an sdk/inline body: %d" % sum(1 for r in asm_rows if " inline " in r)
+           if any(" inline " in r for r in asm_rows) else ""),
         "  compiled for the boot: %d" % len(compile_list),
         "  seeds the tree does not define, left out: %d" % len(unlisted),
     ]

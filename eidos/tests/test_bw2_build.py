@@ -234,6 +234,42 @@ class BuildOnPokebw2Test(unittest.TestCase):
             ovlink._INC_TYPEDEFS.clear()
 
 
+class InlineAsmTest(unittest.TestCase):
+    """sdk/inline/: an asm body kept in its unit as C (gamecut.inline_definition)."""
+    POKEBW2 = ("static u16 rtcInitialized;\nstatic RTCWork rtcWork;\nstatic void RtcWaitBusy(void);\n\n"
+               "void RTC_Wait(void) {\n    RtcWaitBusy();\n}\n\n"
+               "static asm void RtcWaitBusy(void) {\n    ldr ip, =rtcWork.lock\n@loop:\n    ldr r0, [ip]\n"
+               "    cmp r0, #1\n    beq @loop\n    bx lr\n}\n\nint After(void) {\n    return 1;\n}\n")
+    BLACK = ("asm void RtcWaitBusy(void)\n{\n    ldr ip, =g_0215142C\nloc_02088ED8:\n    ldr\tr0, [ip]\n"
+             "    cmp\tr0, #1\n    beq loc_02088ED8\n    bx\tlr\n}\n")
+
+    def test_pokebw2_body_stays_in_the_unit(self):
+        import gamecut
+        out, cut = gamecut.cut(self.POKEBW2, set(), True)
+        self.assertEqual(cut, [])
+        self.assertIn("static void RtcWaitBusy(void) {\n    while (*(volatile u32 *)&rtcWork.lock == 1u)", out)
+        self.assertNotIn("ldr ip", out)
+        self.assertEqual(out.count("\n"), self.POKEBW2.count("\n"))
+        self.assertIn("static void RtcWaitBusy(void);", out)
+
+    def test_other_bodies_are_cut(self):
+        import gamecut
+        # Black's asm reads g_0215142C: not the body sdk/inline/ names
+        self.assertEqual(gamecut.cut(self.BLACK, set(), True)[1], ["RtcWaitBusy"])
+        # a name the port defines is cut whatever its body
+        self.assertEqual(gamecut.cut(self.POKEBW2, {"RtcWaitBusy"}, True)[1], ["RtcWaitBusy"])
+
+    def test_kept_files_load(self):
+        import gamecut
+        gamecut._INLINE = None
+        loaded = gamecut._load_inline()
+        self.assertIn("RtcWaitBusy", loaded)
+        for name, rows in loaded.items():
+            for norm, definition, _path in rows:
+                self.assertTrue(norm)
+                self.assertIn(name + "(", definition)
+
+
 class AddrmapTest(unittest.TestCase):
     BW1 = {("arm9", 0x02010000): {"region": "arm9", "addr": 0x02010000, "name": "OS_Same", "file": "x.c"},
            ("arm9", 0x02010100): {"region": "arm9", "addr": 0x02010100, "name": "GAME_Old", "file": "y.c"},

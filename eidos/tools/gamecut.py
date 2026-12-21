@@ -18,6 +18,13 @@ The cut keeps the line count: the body's lines become empty lines, so a
 `#line` directive and a compiler's diagnostics still name the original line.
 Comments, strings and preprocessor lines are left as they are.
 
+An asm body that sdk/inline/ rewrites is the exception (`inline_definition`):
+the copy keeps the function, with the C definition of that file in place of
+the asm one.  pokebw2's RtcWaitBusy is a `static asm` that reads the unit's
+own static rtcWork, which a definition in another unit cannot reach.  The
+file names the mwcc body it replaces, word for word, so it is used only on
+the unit whose asm reads exactly so.
+
 Two things in a unit's own text are read and copied differently, because
 the port renames names itself (its overlay's namespace, a slot, a private
 copy) and the unit's text must not take the port's rename away:
@@ -359,6 +366,58 @@ def rename_defs(text, renames):
     return "".join(pieces)
 
 
+# sdk/inline/: C definitions for asm bodies that must stay in their unit.
+INLINE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                          "sdk", "inline")
+_INLINE = None           # name -> [(normalised asm body, definition, path)]
+_INLINE_ASM = re.compile(r"^[ \t]*#[ \t]*if[ \t]+0\b[^\n]*\n(.*?)^[ \t]*#[ \t]*endif\b[^\n]*\n", re.M | re.S)
+
+
+def _norm_asm(body):
+    """An asm body with its comments gone and its spacing collapsed."""
+    body = re.sub(r"/\*.*?\*/", " ", body, flags=re.S)
+    body = re.sub(r"//[^\n]*", " ", body)
+    return " ".join(body.split())
+
+
+def _load_inline():
+    """sdk/inline/*.c: each holds, between `#if 0` and `#endif`, the mwcc
+    body it replaces, and after it the C definition of the same name."""
+    out = {}
+    if os.path.isdir(INLINE_DIR):
+        for fn in sorted(os.listdir(INLINE_DIR)):
+            if not fn.endswith(".c"):
+                continue
+            path = os.path.join(INLINE_DIR, fn)
+            with open(path, encoding="utf-8") as fh:
+                text = fh.read()
+            m = _INLINE_ASM.search(text)
+            if m is None:
+                raise SystemExit("gamecut: %s: no `#if 0` block with the asm body it replaces" % path)
+            rest = text[m.end():]
+            defs = [f for f in _functions(rest) if not f[4]]
+            if len(defs) != 1:
+                raise SystemExit("gamecut: %s: expected one C definition after the asm block, found %d"
+                                 % (path, len(defs)))
+            name, hs, _bo, be, _a = defs[0]
+            out.setdefault(name, []).append((_norm_asm(m.group(1)), rest[hs:be].strip(), path))
+    return out
+
+
+def inline_definition(name, asm_body):
+    """(definition, sdk/inline path) for the asm body `asm_body` of `name`
+    (the text between its braces) when sdk/inline/ has one for exactly that
+    body, else None."""
+    global _INLINE
+    if _INLINE is None:
+        _INLINE = _load_inline()
+    key = _norm_asm(asm_body)
+    for norm, definition, path in _INLINE.get(name, ()):
+        if norm == key:
+            return definition, path
+    return None
+
+
 def cut(text, drop, cut_asm, drop_decls=False, keep_decls=()):
     """`text` with the chosen definitions replaced by prototypes.
 
@@ -374,6 +433,18 @@ def cut(text, drop, cut_asm, drop_decls=False, keep_decls=()):
     cut_names = []
     for name, hs, bo, be, is_asm in functions(text):
         if name not in drop and not (cut_asm and is_asm):
+            continue
+        inline = None
+        if name not in drop and is_asm:
+            inline = inline_definition(name, text[bo + 1:be - 1])
+        if inline is not None:
+            # sdk/inline/: the C definition stays in the unit, padded to
+            # the asm's line count so the lines after it keep their numbers.
+            definition = inline[0]
+            pad = text.count("\n", hs, be) - definition.count("\n")
+            pieces.append(text[last:hs])
+            pieces.append(definition + "\n" * max(pad, 0))
+            last = be
             continue
         head = text[hs:bo].rstrip()
         proto = re.sub(r"(^|\s)asm(\s)", r"\1\2", head, count=1).strip()

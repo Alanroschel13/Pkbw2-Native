@@ -209,6 +209,24 @@ aletheia, o cabeçalho continua igual (59 grafias, conferido antes e depois).
 Ainda falta conferir no `generate`: alguns alvos são funções `static` do BW2 (`InitMBlock`, `AllocFromHead`,
 `copyEmptyOAM`...). A cópia do port as define com ligação externa, e o plano corta a cópia da unidade pelo nome.
 
+### Asm que fica na unidade (`sdk/inline/`)
+
+O plano corta todo corpo asm do mwcc e põe no lugar o arquivo de `sdk/asm/` com o mesmo nome. Isso não serve quando o
+asm do pokebw2 é `static` e lê um dado `static` da própria unidade. É o caso de `RtcWaitBusy`, em
+`lib/nitro/src/rtc/rtc_api.c`, que espera o `rtcWork.lock`. No BW1, o `sdk/asm/func_02088ED4.c` alcança essa palavra
+pelo símbolo de `.bss` `g_02151428`. No BW2 esse símbolo não existe, e o `generate` acusava `g_02151428` sem
+armazenamento.
+
+`sdk/inline/RtcWaitBusy.c` traz, entre `#if 0` e `#endif`, o corpo asm do pokebw2, palavra por palavra, e depois a
+definição em C. O `gamecut.cut` troca o asm por essa definição quando o nome e o corpo (sem comentários, com espaços
+normalizados) batem. A cópia da unidade mantém a função `static`, lendo o mesmo campo do mesmo objeto, com o mesmo
+número de linhas. O plano registra a troca como `inline` em `boot_asm.txt` e não usa o arquivo de `sdk/asm/`. O asm do
+aletheia lê `g_0215142C`, então no BW1 nada casa e o corte continua igual. `sdk/inline/` fica fora do glob `sdk/*.c`
+dos shims, e o configure do BW2 roda de novo quando um arquivo de lá muda.
+
+Com isso o `generate` não tem mais dado sem armazenamento. Ainda sai com rc=1 por três dados definidos duas vezes, no
+shim e na unidade do pokebw2: `OSi_IrqThreadQueue`, `OSi_ThreadInfo` e `cardi_common`.
+
 ## Mapa das referências do Eidos
 
 O Eidos cita funções do Black em três lugares: os arquivos do aletheia listados no `cmake/`, os `stubs/reimpl_<endereço>.c`
