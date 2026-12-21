@@ -2343,6 +2343,15 @@ class Link:
                 if n in self.al.sdk_by_name or n in self.link_defs
                 or any(n in o.defs for o in self.state.values())}
 
+    def foreign(self, name, st):
+        """Whether pokebw2's symbols put `name` only in other overlays: its
+        address can still fall in this overlay's window (ov170's
+        TrainerAI_Think inside ov036's), but it is not this overlay's."""
+        if not self.al.CONFIG_INDEX:
+            return False
+        hits = self.al.sdk_by_name.get(name, [])
+        return bool(hits) and all(rg.startswith("ov") and rg != st.ov.tag for _a, rg in hits)
+
     def index_is_code(self, name):
         """Whether pokebw2's symbols list a header-declared name as code."""
         hits = self.al.sdk_by_name.get(name, [])
@@ -2522,7 +2531,7 @@ class Link:
                 code = sc.is_code(n) or n in implicit
                 if n in hdr_names:
                     code = self.index_is_code(n)
-                if addr is not None and ov.owns(addr):
+                if addr is not None and ov.owns(addr) and not self.foreign(n, st):
                     if code:
                         tgt = self.own_code(st, addr & ~1)
                         st.renames[n] = tgt
@@ -3045,8 +3054,14 @@ class Link:
         """Every known function of a compiled overlay that nothing defines is a
         stub; and every trampoline's target in a compiled overlay exists."""
         for name, addr in self.tramps.items():
+            owners = None
+            if self.al.CONFIG_INDEX:
+                # pokebw2's symbols name the overlay that defines it: the
+                # others whose window holds the address (ov036 over ov170's
+                # TrainerAI_Think) do not get a stub for it
+                owners = {rg for _a, rg in self.al.sdk_by_name.get(name, [])} or None
             for w in self.al.windows(addr):
-                if w in self.state:
+                if w in self.state and (owners is None or self.state[w].ov.tag in owners):
                     self.own_code(self.state[w], addr)
         for st in self.state.values():
             for a in sorted(st.known):
@@ -4060,9 +4075,9 @@ def main(argv=None):
     # The game names the dispatch defines as trampolines: a boot link that
     # also calls one leaves it to the dispatch instead of stubbing it
     # (tools/bootlink.py generate --overlay-names; Black 2's cmake/bw2.cmake).
-    write_if_changed(os.path.join(out, "ovl_tramp_names.txt"), "".join(
-        tramp_symbol(n) + "\n" for n in sorted(link.tramps)))
     if link.al.CONFIG_INDEX:
+        write_if_changed(os.path.join(out, "ovl_tramp_names.txt"), "".join(
+            tramp_symbol(n) + "\n" for n in sorted(link.tramps)))
         write_if_changed(os.path.join(out, "ovl_boot_data.txt"), "".join(
             "%s 0x%08X\n" % (n, a) for n, a in sorted(link.boot_data.items())))
     write_arm9_stubs(link, os.path.join(out, "ovl_arm9_stubs.c"), args.arm9_stubs)

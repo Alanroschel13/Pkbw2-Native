@@ -619,6 +619,19 @@ class OvlinkPokebw2Test(unittest.TestCase):
             self.assertTrue(link.index_is_code("AspertiaCity_Init"))
             self.assertFalse(link.index_is_code("BAG_PROC_FUNCTIONS"))
 
+    def test_overlapping_window_is_not_the_owner(self):
+        # ov170's TrainerAI_Think sits inside ov036's window: ov036 neither
+        # owns the name nor gets a stub at its address
+        al = object.__new__(self.ovlink.Pokebw2)
+        al.sdk_by_name = {"TrainerAI_Think": [(0x0217F6B0, "ov170")],
+                          "Own": [(0x0217F700, "ov036")]}
+        link = object.__new__(self.ovlink.Link)
+        link.al = al
+        st = type("St", (), {"ov": type("Ov", (), {"tag": "ov036"})()})()
+        self.assertTrue(link.foreign("TrainerAI_Think", st))
+        self.assertFalse(link.foreign("Own", st))
+        self.assertFalse(link.foreign("Unknown", st))
+
     def test_dsaddr_rebattle_count(self):
         import dsaddr
         with tempfile.TemporaryDirectory() as tmp:

@@ -476,7 +476,7 @@ if(EIDOS_BW2_OVERLAYS)
         DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/bw2_overlay_table.py
                 ${CMAKE_CURRENT_SOURCE_DIR}/tools/overlay_table.py
                 ${CMAKE_CURRENT_SOURCE_DIR}/tools/ovlink.py
-                ${CMAKE_CURRENT_SOURCE_DIR}/tools/bw2_manifest.py
+                ${CMAKE_CURRENT_SOURCE_DIR}/tools/bw2_manifest.py ${_bw2_ovl_config}
         COMMENT "Generating the Black 2 overlay table"
         VERBATIM)
     # ovlink's C: each overlay's stubs, data image and initialisers, the

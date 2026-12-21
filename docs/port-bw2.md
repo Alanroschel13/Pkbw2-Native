@@ -501,14 +501,20 @@ O `ld -r` falha se dois objetos definem o mesmo nome. O CI roda esse alvo e põe
   lido pelo ponteiro `bw_dsref`, ligado no carregamento. Isso vale para as unidades dos overlays e para as fontes
   do boot.
 - **Boot e overlays:** os trampolins são definidos pelo dispatch. O `ovl_tramp_names.txt` vai para o
-  `bootlink.py generate --overlay-names`, e o boot não gera stub para esses nomes (antes eram 97 definições
-  duplicadas). Os dados de overlay que o boot lê (`TITLE_PROC_FUNCTIONS` e outros 18) vêm em `ovl_boot_data.txt`
+  `bootlink.py generate --overlay-names`, e o boot não gera stub para esses nomes (sem isso, o `ld -r` acusava
+  definições duplicadas). Os dados de overlay que o boot lê (`TITLE_PROC_FUNCTIONS` e outros 18) vêm em `ovl_boot_data.txt`
   e vão para o `--overlay-data`. O boot os lê no endereço DS como constante de link (`(*bw_lc_X)`,
   `bw_ds_ptr(endereço)`), já que a imagem do overlay é carregada ali.
 - **BW1 sem regressão:** tudo isso fica atrás de `CONFIG_INDEX` (só o pokebw2). O `ovlink --overlays ALL` do
   aletheia gera os mesmos arquivos de antes.
 
-Resultado local: 176 indefinidos no objeto combinado, nenhum de outro overlay. Os que faltam:
+- **Janelas sobrepostas:** os overlays dividem faixas de endereço. O endereço de `TrainerAI_Think` (ov170) cai
+  dentro da janela do ov036. Com o índice do pokebw2, só o overlay que define o nome é dono dele
+  (`Link.foreign`), e só esse overlay ganha o alvo do trampolim (`_finish_stubs`). Sem essa regra, os stubs iam
+  de 149 para 26235.
+
+Resultado local: 176 indefinidos no objeto combinado, 149 stubs de overlay, e nenhum nome de outro overlay
+indefinido. Os que faltam:
 
 - bibliotecas TWL/DSi que o modo DS nunca chama (`CAMERA_*Core`, `DSPi_*`, `WCMi_Nwmif*`, `PhotoSign_*`);
 - chamadas de BIOS (`SVC_*`);
@@ -516,7 +522,17 @@ Resultado local: 176 indefinidos no objeto combinado, nenhum de outro overlay. O
 - libc;
 - DSProt (`DSProt_Callbacks` chega a uma unidade pela macro `DSPROT_CHECKED_CALL`, que o scan não expande).
 
-O link do módulo (passo 4) cuida deles com stubs e no-ops.
+Alguns indefinidos não são para stub, porque um stub entraria em pânico numa chamada real:
+
+- `bw_slot_arm9_020074D8` e `bw_slot_arm9_02018328`: o `ovlink` renomeia `SaveControl_GetMemoryLink` e
+  `BattleSetup_SetTrainerRotation` para slots ARM9 que o `bootlink` não emite;
+- `ov194_BackupMail` e `ov194_BackupRecords`: o `pokemon_trade_save.c` os define como `inline` do C99, que no gcc
+  não gera definição externa;
+- nomes que os overlays citam direto, sem os vínculos do boot: `SDK_AUTOLOAD_DTCM_START`, `__memcpy`,
+  `_u32_div_f`, `OS_IrqHandler`, `AutoloadCallback`, `New/Free/DumpBucketSet`, `gsCryptRSAEncryptBuffer` e
+  `bw_mod_manifest_publish_types`.
+
+O link do módulo (passo 4) resolve esses casos um a um. Os demais, TWL e DSProt, recebem stubs e no-ops.
 
 ## Mapa das referências do Eidos
 

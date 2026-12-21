@@ -237,7 +237,7 @@ jobs:
           obj=../build/bw2/bw2boot/bw2_combined.o
           grep -c '{ 0x' ../build/bw2/bw2ovl/overlay_table.c | sed 's/^/overlay table function rows: /'
           nm -u "$obj" | awk '{print $2}' | sort -u > ../build/bw2/undefined.txt
-          n=$(grep -c '' ../build/bw2/undefined.txt)
+          n=$(wc -l < ../build/bw2/undefined.txt)
           echo "undefined in the combined object: $n"
           # what the module link still has to give (TWL libraries, BIOS calls, the
           # platform layer, DSProt): a ceiling, so a cross-overlay name left
