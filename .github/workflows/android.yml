@@ -121,3 +121,13 @@ jobs:
           done
           test "${units:-0}" -ge 500 && test "${cuts:-0}" -ge 150 \
             || { echo "unexpected Black 2 boot plan: units=$units cuts=$cuts"; exit 1; }
+      - name: Compile the Black 2 boot's pokebw2 units
+        working-directory: eidos
+        run: |
+          # The configure above wrote the generated headers (tools/bw2_headers.py)
+          # and the target eidos_bw2_boot_game: every unit of the plan, cut and
+          # wrapped with its link header, compiled with the host's gcc.
+          cmake --build ../build/bw2 --target eidos_bw2_boot_game -j "$(nproc)"
+          n=$(find ../build/bw2/CMakeFiles/eidos_bw2_boot_game.dir -name '*.o' | wc -l)
+          echo "objects: $n"
+          test "$n" -ge 500 || { echo "too few Black 2 objects: $n"; exit 1; }

@@ -269,6 +269,35 @@ class InlineAsmTest(unittest.TestCase):
                 self.assertTrue(norm)
                 self.assertIn(name + "(", definition)
 
+    def test_static_asm_prototype_loses_asm(self):
+        import gamecut
+        text = ("static asm void Handler(void *arg);\n\nvoid Use(void) {\n    Handler(0);\n}\n\n"
+                "static asm void Handler(void *arg) {\n    bx lr\n}\n")
+        out, cut = gamecut.cut(text, set(), True)
+        self.assertEqual(cut, ["Handler"])
+        self.assertNotIn("asm", out)
+        self.assertIn("void Handler(void *arg);", out)
+        self.assertEqual(out.count("\n"), text.count("\n"))
+
+
+class IncludedDeclarationsTest(unittest.TestCase):
+    """closure.included_declarations: `#include <...>` is followed only
+    through the build's include directories (pokebw2's own libc headers)."""
+
+    def test_angle_includes(self):
+        with tempfile.TemporaryDirectory() as d:
+            inc = os.path.join(d, "include")
+            os.makedirs(inc)
+            Path(inc, "string.h").write_text("void *memcpy(void *d, const void *s, unsigned n);\n")
+            Path(inc, "game.h").write_text("int Game(void);\n")
+            unit = Path(d, "unit.c")
+            unit.write_text('#include <string.h>\n#include "game.h"\nvoid F(void) { }\n')
+            with_dirs = closure.included_declarations(str(unit), [inc])
+            self.assertIn("memcpy", with_dirs)
+            self.assertIn("Game", with_dirs)
+            # no include directories (aletheia): the angle include is the host's
+            self.assertEqual(closure.included_declarations(str(unit)), set())
+
 
 class DataCutTest(unittest.TestCase):
     """An object a shim defines: the unit's copy declares it (gamecut.extern_data)."""
