@@ -384,6 +384,38 @@ shim mantém a grafia do BW1 e o nome do BW2 continua stub.
 O CI confere que as funções do heap são do port e que nenhuma delas é stub no `boot_link.c`. Os stubs abertos
 caíram de 138 para 109.
 
+### As camadas do Eidos no link parcial e as constantes do linker
+
+O link parcial traz as camadas de hardware do Eidos: o ARM7 inteiro (`sdk/arm7/`), o 3D por hardware e o raster
+(`engine/g3d/`), o loop de quadros (`engine/frame/`), o 2D (`engine/g2d/`) e o áudio que o boot chama. A lista fica
+em `eidos/tools/bw2_platform.txt`.
+
+Três camadas do Black ficam desligadas no BW2, cada uma com um substituto em `sdk/bw2/`:
+
+- **Link e multijogador:** o `sdk/bw2/link_off.c` responde `bw_link_wireless_on() = 0`, que é o que o
+  `stubs/game_dsi_bw2.c` pergunta. O `sdk/link.c` trazia o `sdk/mp.c`, e com ele os save slots, os avatares e os mods,
+  tudo sobre as estruturas de campo e de save do Black. Saíram da lista `link.c`, `mp.c`, `save_slots.c`,
+  `save_games.c` e `preview_save.c`.
+- **Mods:** o `sdk/bw2/mod_off.c` faz cada slot gerado (`boot_link.c`) chamar a função do próprio jogo. O lookup
+  devolve `NULL` e nenhum evento tem handler. Os pacotes `.bw` são recusados com uma mensagem.
+- **Idioma:** o `sdk/bw2/lang_off.c` responde como o `sdk/langmap.c` responde sem mapa: inglês (2), nenhum relayout.
+
+As referências que sobram para camadas ausentes (`avatar_*`, `bw_slots_dropped`, `bw_mod_savedata_crc`) são fracas
+(`weak`), e o código as testa antes de usar.
+
+As constantes do linker vêm do pokebw2. O `closure.pokebw2_link_constants` lê o `config/linker_symbols.toml`, os
+`SDK_*` do `symbols.txt` e agora os limites de seção de cada módulo, a partir do cabeçalho de cada `delinks.txt`
+(`OV290_BSS_END`, `ITCM_BSS_END`, `LTD_AUTOLOAD_0_BSS_END`, `ARM9_CTOR_START`...). As unidades leem essas constantes
+por macros do SDK (`HW_IRQ_STACK_SIZE` é `(u32)SDK_IRQ_STACKSIZE`), que o scan não expande. Por isso o `bootlink.py
+generate` do BW2 põe no cabeçalho de toda unidade do pokebw2 as constantes que algum fonte do checkout cita
+(`used_link_constants`; são 11 em `b2_us`), na forma que o BW1 já usa: `#define X (*bw_lc_X)`.
+
+O que ainda está indefinido no `boot_combined.o` é a libc, que o link final resolve, e o que fica fora do módulo
+`main`: os símbolos de overlay (`OVERLAY_*_ID`, `*_PROC_FUNCTIONS`), os comms de rede (`UnionComm_*`,
+`GameBeaconSearch_*`...) e as bibliotecas TWL e Wi-Fi (`SNDEXi_*`, `SOCLi*`, `WCM_*`, `MATH_CountLeadingZerosFunc`).
+Também falta a tabela de overlays do Eidos (`bw_overlay_table_generated`), que hoje sai do layout do aletheia. Tudo
+isso fica para o passo dos overlays.
+
 ## Mapa das referências do Eidos
 
 O Eidos cita funções do Black em três lugares: os arquivos do aletheia listados no `cmake/`, os `stubs/reimpl_<endereço>.c`

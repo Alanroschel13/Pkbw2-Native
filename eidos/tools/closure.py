@@ -335,6 +335,24 @@ def pokebw2_link_constants(root, version):
     except OSError:
         pass
     cfg = os.path.join(root, "config", version)
+    # The section bounds the linker script names (OV290_BSS_END,
+    # ITCM_BSS_END, ARM9_CTOR_START...): each module's delinks.txt opens
+    # with its sections and their start and end.
+    for dirpath, _dirs, files in sorted(os.walk(os.path.join(cfg, "arm9"))):
+        if "delinks.txt" not in files:
+            continue
+        module = os.path.basename(dirpath)
+        prefix = "ARM9" if module == "arm9" else re.sub(r"^OV0*(\d)", r"OV\1", module.upper())
+        with open(os.path.join(dirpath, "delinks.txt"), encoding="utf-8") as fh:
+            for line in fh:
+                m = re.match(r"\s+\.(\w+)\s+start:(0x[0-9A-Fa-f]+)\s+end:(0x[0-9A-Fa-f]+)", line)
+                if not m:
+                    if line.strip():
+                        break       # past the section list
+                    continue
+                sect = m.group(1).upper()
+                out.setdefault("%s_%s_START" % (prefix, sect), int(m.group(2), 16))
+                out.setdefault("%s_%s_END" % (prefix, sect), int(m.group(3), 16))
     for dirpath, _dirs, files in sorted(os.walk(cfg)):
         if "symbols.txt" in files:
             with open(os.path.join(dirpath, "symbols.txt"), encoding="utf-8") as fh:
@@ -700,7 +718,8 @@ class Index:
             self.addr_map = bw2_addrmap.read_table(
                 os.path.join(os.path.dirname(os.path.abspath(__file__)), "bw2_addrmap.tsv"))
             self.native_addr_names = pokebw2_addr_names(ROOT, version)
-            for name, value in pokebw2_link_constants(ROOT, version).items():
+            self.link_constants = pokebw2_link_constants(ROOT, version)
+            for name, value in self.link_constants.items():
                 self.sdk_by_name.setdefault(name, value)
         self._load_shards()
 
