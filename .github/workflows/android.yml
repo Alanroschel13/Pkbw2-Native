@@ -121,7 +121,9 @@ jobs:
             grep -qx "#define $pair" "$plan/gamespell.h" \
               || { echo "gamespell.h lacks: $pair"; exit 1; }
           done
-          test "${units:-0}" -ge 500 && test "${cuts:-0}" -ge 150 \
+          # cuts: the shims' own definitions (138 since stubs/ and
+          # sdk/aliases.c stopped being shims, docs/port-bw2.md)
+          test "${units:-0}" -ge 500 && test "${cuts:-0}" -ge 120 \
             || { echo "unexpected Black 2 boot plan: units=$units cuts=$cuts"; exit 1; }
       - name: Compile and partially link the Black 2 boot
         working-directory: eidos
