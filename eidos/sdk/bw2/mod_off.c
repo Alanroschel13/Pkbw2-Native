@@ -105,3 +105,12 @@ int bw_mod_bw_unpack(const char *bw_path, const char *cache_dir, char *err, size
     }
     return -1;
 }
+
+/* The overlays' type table publisher (sdk/mod_manifest.h): no manifest to
+ * normalise without the mod layer. */
+#include "../mod_manifest.h"
+void bw_mod_manifest_publish_types(const BwModType *rows, unsigned int count)
+{
+    (void)rows;
+    (void)count;
+}

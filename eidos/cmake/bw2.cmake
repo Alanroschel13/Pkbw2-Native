@@ -199,6 +199,15 @@ foreach(src ${_bw2_matched})
 ")
     set_source_files_properties(${_wrap} PROPERTIES INCLUDE_DIRECTORIES "${_src_dir}")
     set_property(SOURCE ${_wrap} APPEND PROPERTY OBJECT_DEPENDS ${_hdr} ${_copy})
+    if(_rel STREQUAL "src/system/game/game_main.c")
+        # pokebw2's `void main(void)` is the game's NitroMain: the program's
+        # main is the runner's (engine/boot_bw2/main.c)
+        set_property(SOURCE ${_wrap} APPEND PROPERTY COMPILE_DEFINITIONS main=NitroMain)
+    elseif(_rel STREQUAL "lib/msl/src/msl_mem.c")
+        # the MSL's memset fills by 32-bit pointer arithmetic: the game's
+        # callers get the host's (as Black's memcpy and memcmp, sdk/mem_fast.c)
+        set_property(SOURCE ${_wrap} APPEND PROPERTY COMPILE_DEFINITIONS memset=MSL_memset)
+    endif()
     list(APPEND _bw2_copies ${_copy})
     list(APPEND _bw2_headers ${_hdr})
     list(APPEND _bw2_wrappers ${_wrap})
@@ -272,6 +281,13 @@ add_custom_command(
 add_custom_target(eidos_bw2_boot_headers
     DEPENDS ${_bw2_headers} ${_bw2_gen}/boot_link.c)
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/msl_renames.cmake)
+# pokebw2 compiles more of the MSL than aletheia: its malloc family, exit,
+# errno and a few more would replace the host's in the program (the host's
+# own malloc recursed into the game's), so they get the MSL_ spelling too
+set(EIDOS_BW2_MSL_RENAMES ${EIDOS_MSL_RENAMES}
+    abs=MSL_abs atol=MSL_atol calloc=MSL_calloc errno=MSL_errno exit=MSL_exit
+    fflush=MSL_fflush free=MSL_free malloc=MSL_malloc realloc=MSL_realloc
+    wcstombs=MSL_wcstombs wctomb=MSL_wctomb)
 add_library(eidos_bw2_boot_game OBJECT ${_bw2_wrappers})
 add_library(eidos_bw2_boot_support OBJECT ${_bw2_port_wrappers} ${_bw2_gen}/boot_link.c)
 set_target_properties(eidos_bw2_boot_support PROPERTIES C_STANDARD 99 C_EXTENSIONS ON)
@@ -306,7 +322,7 @@ target_include_directories(eidos_bw2_boot_game PRIVATE
 # __declspec(section "version"), the SDK's signature strings that mwcc
 # places: a plain constant here.
 target_compile_definitions(eidos_bw2_boot_game PRIVATE
-    BLACK2 __thumb ${EIDOS_MSL_RENAMES})
+    BLACK2 __thumb ${EIDOS_BW2_MSL_RENAMES})
 # Keep the compiler on the same BUGFIX branch as the planner and cutter.
 if(MSVC)
     target_compile_options(eidos_bw2_boot_game PRIVATE /UBUGFIX)
@@ -325,7 +341,15 @@ message(STATUS "EIDOS_BW2: ${_bw2_n} pokebw2 units in eidos_bw2_boot_game")
 
 # An ELF relocatable link catches duplicate definitions across all boot
 # objects while leaving the SDK and overlay references for the full link.
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CONFIGURATION_TYPES AND NOT MSVC)
+if((CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_SYSTEM_NAME STREQUAL "WASI")
+   AND NOT CMAKE_CONFIGURATION_TYPES AND NOT MSVC)
+    # the relocatable links: wasm-ld for the wasm32 module (wasi-sdk's
+    # CMAKE_LINKER is its ELF ld.lld)
+    set(_bw2_ld ${CMAKE_LINKER})
+    if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
+        get_filename_component(_bw2_cc_dir ${CMAKE_C_COMPILER} DIRECTORY)
+        set(_bw2_ld ${_bw2_cc_dir}/wasm-ld)
+    endif()
     # The address space and diagnostics are already host implementations.
     # Keep them separate from port wrappers and the game-specific SDK state.
     # the port's sources (_bw2_platform_sources above, the shims)
@@ -350,7 +374,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CONFIGURATION_TYPES AND NOT 
         CONTENT "\"$<JOIN:${_bw2_link_objects},\"\n\">\"\n")
     set(_bw2_link_output ${EIDOS_BW2_DIR}/boot_combined.o)
     add_custom_command(OUTPUT ${_bw2_link_output}
-        COMMAND ${CMAKE_LINKER} -r -o ${_bw2_link_output} @${_bw2_link_inputs}
+        COMMAND ${_bw2_ld} -r -o ${_bw2_link_output} @${_bw2_link_inputs}
         DEPENDS ${_bw2_link_inputs} ${_bw2_link_objects}
         COMMENT "Linking the Black 2 boot objects"
         VERBATIM)
@@ -441,6 +465,11 @@ if(EIDOS_BW2_OVERLAYS)
 ")
         set_source_files_properties(${_wrap} PROPERTIES INCLUDE_DIRECTORIES "${_src_dir}")
         set_property(SOURCE ${_wrap} APPEND PROPERTY OBJECT_DEPENDS ${hdr} ${_copy})
+        if(_rel STREQUAL "src/communication/pokemon_trade/pokemon_trade_save.c")
+            # its ov194_BackupMail/BackupRecords are plain `inline`: mwcc's
+            # inline emits the external definition, C99's does not
+            set_property(SOURCE ${_wrap} APPEND PROPERTY COMPILE_OPTIONS -fgnu89-inline)
+        endif()
         list(APPEND _bw2_ovl_wrappers ${_wrap})
     endforeach()
     add_library(eidos_bw2_overlays OBJECT ${_bw2_ovl_wrappers})
@@ -448,7 +477,7 @@ if(EIDOS_BW2_OVERLAYS)
     target_include_directories(eidos_bw2_overlays PRIVATE
         ${_bw2_includes} ${EIDOS_BW2_GENERATED}
         ${CMAKE_CURRENT_SOURCE_DIR}/sdk ${CMAKE_CURRENT_SOURCE_DIR}/stubs)
-    target_compile_definitions(eidos_bw2_overlays PRIVATE BLACK2 __thumb ${EIDOS_MSL_RENAMES})
+    target_compile_definitions(eidos_bw2_overlays PRIVATE BLACK2 __thumb ${EIDOS_BW2_MSL_RENAMES})
     if(MSVC)
         target_compile_options(eidos_bw2_overlays PRIVATE /UBUGFIX)
     else()
@@ -499,12 +528,61 @@ if(EIDOS_BW2_OVERLAYS)
             CONTENT "\"$<JOIN:${_bw2_all_objects},\"\n\">\"\n")
         set(_bw2_all_output ${EIDOS_BW2_DIR}/bw2_combined.o)
         add_custom_command(OUTPUT ${_bw2_all_output}
-            COMMAND ${CMAKE_LINKER} -r -o ${_bw2_all_output} @${_bw2_all_inputs}
+            COMMAND ${_bw2_ld} -r -o ${_bw2_all_output} @${_bw2_all_inputs}
             DEPENDS ${_bw2_all_inputs} ${_bw2_all_objects}
             COMMENT "Linking the Black 2 boot and overlays"
             VERBATIM)
         add_custom_target(eidos_bw2_link DEPENDS ${_bw2_all_output})
         add_dependencies(eidos_bw2_link eidos_bw2_boot_link
             eidos_bw2_overlays eidos_bw2_overlays_support)
+
+        # The Black 2 boot as a program, headless (engine/boot_bw2/main.c,
+        # docs/port-bw2.md "O executável do Black 2").
+        set_source_files_properties(${_bw2_all_output} PROPERTIES
+            EXTERNAL_OBJECT TRUE GENERATED TRUE)
+        add_executable(eidos_bw2_boot
+            ${CMAKE_CURRENT_SOURCE_DIR}/engine/boot_bw2/main.c ${_bw2_all_output})
+        add_dependencies(eidos_bw2_boot eidos_bw2_link)
+        set_target_properties(eidos_bw2_boot PROPERTIES C_STANDARD 11 C_EXTENSIONS ON)
+        target_compile_definitions(eidos_bw2_boot PRIVATE _DEFAULT_SOURCE EIDOS_FAMILY_BW2)
+        target_include_directories(eidos_bw2_boot PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/sdk ${CMAKE_CURRENT_SOURCE_DIR}/engine/frame
+            ${CMAKE_CURRENT_SOURCE_DIR}/engine/g3d ${CMAKE_CURRENT_SOURCE_DIR}/engine/g2d)
+        # the window: SDL3 where cmake/sdl3.cmake finds it (the wasm32
+        # module takes its headers; its SDL calls are the host's imports)
+        include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/sdl3.cmake)
+        if(EIDOS_SDL_FOUND)
+            target_compile_definitions(eidos_bw2_boot PRIVATE EIDOS_BW2_WINDOW)
+            target_link_libraries(eidos_bw2_boot PRIVATE eidos_sdl3)
+        endif()
+        if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
+            # the module the host program runs (host/, android/build.py): the
+            # same memory layout, imports and heap as Black's eidos_boot
+            # (CMakeLists.txt, "The wasm32 build")
+            set_target_properties(eidos_bw2_boot PROPERTIES SUFFIX ".wasm")
+            target_link_options(eidos_bw2_boot PRIVATE
+                "-Wl,--global-base=134217728"
+                "-Wl,--initial-memory=268435456"
+                "-Wl,--max-memory=2147483648"
+                "-Wl,-z,stack-size=8388608"
+                "-Wl,--import-undefined"
+                "-Wl,--export=__stack_pointer"
+                "-Wl,--export=__wrap_malloc"
+                "-Wl,--export=__wrap_free"
+                "-Wl,--no-gc-sections")
+            target_sources(eidos_bw2_boot PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/sdk/wasm_heap.c)
+            foreach(_f malloc calloc realloc free posix_memalign aligned_alloc nanosleep
+                       fopen fclose vfprintf fputs fputc fflush)
+                target_link_options(eidos_bw2_boot PRIVATE "-Wl,--wrap=${_f}")
+            endforeach()
+            add_custom_command(TARGET eidos_bw2_boot POST_BUILD
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/wasm_sigfix.py
+                        $<TARGET_FILE:eidos_bw2_boot> -o $<TARGET_FILE:eidos_bw2_boot>
+                VERBATIM)
+            target_link_libraries(eidos_bw2_boot PRIVATE m)
+        else()
+            find_package(Threads REQUIRED)
+            target_link_libraries(eidos_bw2_boot PRIVATE Threads::Threads m)
+        endif()
     endif()
 endif()

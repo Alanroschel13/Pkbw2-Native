@@ -136,11 +136,32 @@ u32 OS_RestoreInterrupts_IrqAndFiq(u32 state)
 
 u32 OS_GetCpsrIrq(void)
 {
+#if defined(EIDOS_FAMILY_BW2)
+    /* the same safe point as OS_GetProcMode, for PMi_WaitBusy's other method
+     * (PMi_ForceToPowerOff: IRQ_MASKED | IME_OFF, which tests this first) */
+    if (!g_in_irq) {
+        bw_os_poll();
+    }
+#endif
     return g_cpsr & OS_INTRMODE_IRQ_DISABLE;
 }
 
 u32 OS_GetProcMode(void)
 {
+#if defined(EIDOS_FAMILY_BW2)
+    /*
+     * Black 2's PMi_WaitBusy (lib/nitro/src/spi/pm.c) spins on the request's
+     * lock and reads only this between tests: on the DS the IPC FIFO
+     * interrupt arrives during the spin and its callback clears the lock.
+     * Here that interrupt waits for a safe point, so this read is one (the
+     * ARM7 runs and a latched interrupt is taken, if interrupts are on; a
+     * DS could take it at any instruction there).  Outside a handler only:
+     * a handler's read must not start another.
+     */
+    if (!g_in_irq) {
+        bw_os_poll();
+    }
+#endif
     return g_in_irq ? OS_PROCMODE_IRQ : OS_PROCMODE_SYS;
 }
 

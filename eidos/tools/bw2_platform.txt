@@ -65,3 +65,8 @@ engine/g2d/bg_affine.c
 engine/g2d/window.c
 engine/g2d/lzss.c
 engine/g2d/resources.c
+sdk/cp.c
+sdk/bw2/port_reset_bw2.c
+sdk/bw2/game_off.c
+sdk/bw2/asm_bw2.c
+sdk/bw2/pxi_bw2.c

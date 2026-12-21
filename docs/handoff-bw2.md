@@ -134,8 +134,15 @@ Em ordem:
    Restam 176 indefinidos, nenhum de outro overlay ("A tabela de overlays do Black 2" e "O link dos overlays com o
    boot" em `docs/port-bw2.md`). Falta dar no-ops do port às funções DSProt: os inicializadores estáticos do ov165
    são stubs.
-4. **APK:** levar o módulo ao `eidos/android/build.py` e publicar o APK do BW2 como artefato do CI.
-5. **Teste com ROM real:** só o dono tem a ROM. Validar `bw_rom_extract` num cartucho NDSi Enhanced (a região TWL
+4. **Executável e módulo (feito).** O alvo `eidos_bw2_boot` (runner `engine/boot_bw2/main.c`) linka nativo e em
+   wasm32 (`eidos_bw2_boot.wasm`). O `host/` do BW1 o converte e roda. Com raiz vazia, o boot faz o `SystemInit`
+   inteiro e para no overlay 12, que vem da ROM. O job `bw2-module` do CI confere essa parada ("O executável do
+   Black 2" em `docs/port-bw2.md`). Ainda fica para decidir com o dono o DSProt: o checksum do código nunca bate num
+   port recompilado.
+5. **Instalação do BW2:** escolher a ROM e extrair `extract/` (`overlays_dec/`, `layout.json`, arquivos), como o
+   `install/` faz para o Black. Depois, rodar com os dados e corrigir as próximas paradas.
+6. **APK:** levar o módulo ao `eidos/android/build.py` e publicar o APK do BW2 como artefato do CI.
+7. **Teste com ROM real:** só o dono tem a ROM. Validar `bw_rom_extract` num cartucho NDSi Enhanced (a região TWL
    deve ser ignorada) e ver até onde o boot chega.
 
 Expectativa realista: um APK que abre e para cedo deve sair antes. Jogar de verdade exige as etapas 1 a 3 completas.
