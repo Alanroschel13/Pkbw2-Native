@@ -311,6 +311,35 @@ def pokebw2_addr_names(root, version):
     return frozenset(names)
 
 
+def pokebw2_link_constants(root, version):
+    """name -> value of the SDK_ linker symbols of a pokebw2 checkout.
+
+    aletheia gives each unit's SDK_ rows in its header comment; pokebw2
+    keeps the stack sizes and the DSi arena in config/linker_symbols.toml
+    (`NAME = 0x...`, both versions alike) and the SDK_ symbols the ROM
+    places (SDK_AUTOLOAD_DTCM_START, SDK_OVERLAY_DIGEST...) in the version's
+    symbols.txt.  is_link_constant makes every SDK_ name a constant; these
+    are their values."""
+    out = {}
+    try:
+        with open(os.path.join(root, "config", "linker_symbols.toml"), encoding="utf-8") as fh:
+            for line in fh:
+                m = re.match(r"\s*(SDK_\w+)\s*=\s*(0x[0-9A-Fa-f]+|\d+)\s*(?:#.*)?$", line)
+                if m:
+                    out[m.group(1)] = int(m.group(2), 0)
+    except OSError:
+        pass
+    cfg = os.path.join(root, "config", version)
+    for dirpath, _dirs, files in sorted(os.walk(cfg)):
+        if "symbols.txt" in files:
+            with open(os.path.join(dirpath, "symbols.txt"), encoding="utf-8") as fh:
+                for line in fh:
+                    m = re.match(r"\s*(SDK_\w+)\s.*\baddr:(0x[0-9A-Fa-f]+)", line)
+                    if m:
+                        out.setdefault(m.group(1), int(m.group(2), 16))
+    return out
+
+
 def pokebw2_include_dirs(root):
     """The include directories of a pokebw2 checkout (its compile_flags.txt
     `-I` lines, made absolute), or None when `root` is not pokebw2."""
@@ -658,6 +687,8 @@ class Index:
             self.addr_map = bw2_addrmap.read_table(
                 os.path.join(os.path.dirname(os.path.abspath(__file__)), "bw2_addrmap.tsv"))
             self.native_addr_names = pokebw2_addr_names(ROOT, version)
+            for name, value in pokebw2_link_constants(ROOT, version).items():
+                self.sdk_by_name.setdefault(name, value)
         self._load_shards()
 
     def _load_game(self):

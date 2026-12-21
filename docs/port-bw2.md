@@ -113,7 +113,7 @@ Ensaio a partir do `main` do BW2, com todos os `.c` de `sdk/` e `stubs/` como sh
 | Funções cortadas porque o port as define | 175 | 133 (33 pelo endereço traduzido) |
 | Corpos `asm` (com substituto em `sdk/asm`) | 96 (51) | 105 (50) |
 
-O que fica aberto no BW2 é pouco: as constantes de linker (`SDK_*`), as `SVC_*` dos dois arquivos `.s` e alguns
+O que fica aberto no BW2 é pouco: as constantes de linker (`SDK_*`, que já têm valor; veja abaixo), as `SVC_*` dos dois arquivos `.s` e alguns
 rótulos (`OS_IRQTable`, `ARM9_CTOR_START`, `_fp_init`). Os 55 `asm` sem substituto se concentram no `crt0.c`, que o
 Black também deixa de fora inteiro, e em `os_protectionRegion.c`.
 
@@ -163,6 +163,25 @@ Com `POKEBW2_ROOT`, o `CMakeLists.txt` inclui o `cmake/bw2.cmake` e para logo de
 `stubs/*.c`, menos os `stubs/game_*`) e planeja o boot com o `bootlink.py plan`, como o `cmake/boot.cmake` faz para o
 Black. As listas e o plano ficam em `build-bw2/bw2boot/`. `-DEIDOS_BOOT_ALL_GAME=OFF` semeia só o `main`. Sem
 `POKEBW2_ROOT`, o configure do Black não muda. O CI usa esse configure no passo do plano do BW2.
+
+### As constantes de linker
+
+O aletheia dá as linhas `SDK_*` de cada unidade no comentário do cabeçalho. O pokebw2 guarda os tamanhos das pilhas e
+a arena estendida do DSi em `config/linker_symbols.toml` e os `SDK_*` que a ROM posiciona nos `symbols.txt` da
+versão. O `closure.py` (`pokebw2_link_constants`) lê os dois, e as constantes do BW2 saem com valor:
+
+| Constante | Valor | Quem usa no boot do BW2 |
+|---|---|---|
+| `SDK_IRQ_STACKSIZE` | `0x800` | `sdk/asm/OS_GetInitArenaHi.c` |
+| `SDK_SYS_STACKSIZE` | `0x1800` | `sdk/asm/OS_GetInitArenaHi.c` |
+| `SDK_MAINEX_ARENA_LO` | `0x0D000000` | `os_arena.c` |
+| `SDK_AUTOLOAD_DTCM_START` | `0x02FE0000` | `os_reset_itcm.c`, `sdk/os_interrupt.c` |
+| `SDK_OVERLAY_DIGEST`, `SDK_OVERLAY_DIGEST_END` | `0x0209BC48`, `0x0209D728` | `fs_overlay.c` |
+
+Ficam sem valor só os `SDK_AUTOLOAD_*` e `SDK_LTDAUTOLOAD_*` do `crt0.c`, que o port substitui inteiro. Falta
+resolver um caso: no BW2, o `SDK_OVERLAY_DIGEST` é um vetor de verdade (`fs_overlay_digest.c`), mas o
+`SDK_OVERLAY_DIGEST_END` continua constante. A conta `SDK_OVERLAY_DIGEST_END - SDK_OVERLAY_DIGEST` do
+`fs_overlay.c` mistura as duas coisas e precisa de um shim antes do `bootlink.py generate`.
 
 ## Mapa das referências do Eidos
 
@@ -277,7 +296,7 @@ Os dois rodam no job `bw2-port` do CI, sem ROM:
 cd eidos
 cc -std=c99 -Wall -Wextra -Werror -DEIDOS_FAMILY_BW2 -Iinstall -Isdk tests/test_rom_family.c \
    install/ndsrom.c install/sha1.c install/fsutil.c install/blz.c -o /tmp/trf && /tmp/trf /tmp
-python3 -I -m unittest discover -s tests -p 'test_bw2_*.py'   # 51 testes
+python3 -I -m unittest discover -s tests -p 'test_bw2_*.py'   # 52 testes
 ```
 
 O CI também compila o teste sem a macro, para garantir que o build de Black/White continua igual, e roda o
@@ -285,8 +304,8 @@ manifesto e o mapa nas revisões fixadas (do aletheia baixa só o `layout/functi
 
 ## Próximos passos
 
-1. **Build:** levar o configure do BW2 (`cmake/bw2.cmake`) do plano ao `bootlink.py generate`. Para isso, dar valores
-   do BW2 às constantes `SDK_*` e levar os `stubs/reimpl_*` aos nomes do BW2. Depois vêm o `ovlink.py` e o
+1. **Build:** levar o configure do BW2 (`cmake/bw2.cmake`) do plano ao `bootlink.py generate`. Para isso, resolver o
+   `SDK_OVERLAY_DIGEST_END` e levar os `stubs/reimpl_*` aos nomes do BW2. Depois vêm o `ovlink.py` e o
    `armdata.py`, que ainda leem `layout/` do aletheia.
 2. **Extração:** testar `bw_rom_extract` numa ROM de Black 2. É um cartucho NDSi Enhanced: confirmar que a região
    TWL é ignorada e que a FAT/FNT da parte NTR é lida inteira.

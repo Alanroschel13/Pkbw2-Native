@@ -52,10 +52,13 @@ FuncB kind:function(thumb,size=0x80) addr:0x02004080
 Victim kind:function(thumb,size=0x80) addr:0x02004100
 func_02005420 kind:function(thumb,size=0x80) addr:0x02004180
 DataB kind:bss addr:0x02005000
+SDK_AUTOLOAD_DTCM_START kind:data(any) addr:0x02fe0000
 """,
+    "config/linker_symbols.toml": "# stack sizes\nSDK_IRQ_STACKSIZE = 0x800\nSDK_SYS_STACKSIZE = 0x1800\n",
     "compile_flags.txt": "-Iinclude\n-std=c99\n",
     "include/b.h": "extern int DataB;\nvoid FuncB(void);\n",
-    "src/a.c": '#include "b.h"\n\nvoid FuncA(void) {\n    DataB = 1;\n}\n',
+    "src/a.c": ('#include "b.h"\n\nextern char SDK_IRQ_STACKSIZE[];\n\n'
+                'void FuncA(void) {\n    DataB = (int)SDK_IRQ_STACKSIZE;\n}\n'),
     "src/b.c": '#include "b.h"\n\nint DataB;\n\nvoid FuncB(void) {\n}\n',
     "src/c.c": "void Victim(void) {\n}\n\nvoid func_02005420(void) {\n}\n",
 }
@@ -91,7 +94,15 @@ class BuildOnPokebw2Test(unittest.TestCase):
         self.assertEqual(refs["DataB"], ("matched", "src/b.c"))
         sources, open_refs = self.idx.closure(["src/a.c"])
         self.assertEqual(sorted(sources), ["src/a.c", "src/b.c"])
-        self.assertEqual(open_refs, {})
+        # a link constant is reported, with its value, as it is for Black
+        self.assertEqual(open_refs, {("SDK_IRQ_STACKSIZE", "const", "0x00000800"): ["src/a.c"]})
+
+    def test_link_constants(self):
+        self.assertEqual(closure.pokebw2_link_constants(str(self.root), "b2_us"),
+                         {"SDK_IRQ_STACKSIZE": 0x800, "SDK_SYS_STACKSIZE": 0x1800,
+                          "SDK_AUTOLOAD_DTCM_START": 0x02FE0000})
+        refs = {name: (klass, detail) for name, klass, detail in self.idx.refs("src/a.c")}
+        self.assertEqual(refs["SDK_IRQ_STACKSIZE"], ("const", "0x00000800"))
 
     def test_func_spellings_are_black_addresses(self):
         self.assertEqual(self.idx._name_addr("func_02099999"), 0x02004100)
