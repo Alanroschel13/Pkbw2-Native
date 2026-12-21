@@ -94,18 +94,10 @@ jobs:
       - name: Plan the Black 2 boot with eidos's own generators
         working-directory: eidos
         run: |
-          plan="$PWD/../build/bw2plan"
-          # The boot's lists for Black 2: seeds (main and every unit of the
-          # main module), the units the port replaces whole, the port sources
-          python3 -I tools/bw2_boot.py --pokebw2 ../build/pokebw2 --out-dir "$plan"
-          find "$PWD/sdk" "$PWD/stubs" -maxdepth 1 -name '*.c' ! -path '*/stubs/game_*' | sort > "$plan/shims.txt"
-          : > "$plan/empty.txt"
-          EIDOS_SOURCE_TREE=game python3 tools/bootlink.py plan --aletheia-root ../build/pokebw2 \
-            --seed-file "$plan/boot_seeds.txt" --exclude-file "$plan/shim_replaced.txt" \
-            --shim-sources "$plan/shims.txt" --shim-sources "$plan/port_sources.txt" \
-            --port-sources "$plan/port_sources.txt" \
-            --library-matched "$plan/empty.txt" --asm-dir "$PWD/sdk/asm" \
-            --define EIDOS_HEAP_MATCHED=0 --out-dir "$plan"
+          plan="$PWD/../build/bw2/bw2boot"
+          # The configure with POKEBW2_ROOT writes the boot's lists for Black 2
+          # (tools/bw2_boot.py) and plans the boot (cmake/bw2.cmake).
+          cmake -S . -B ../build/bw2 -DPOKEBW2_ROOT="$PWD/../build/pokebw2"
           cat "$plan/boot_plan.txt"
           # A plan that lost the closure or the shim cuts, or kept a unit the
           # port replaces whole, fails here.

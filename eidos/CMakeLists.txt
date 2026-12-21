@@ -38,6 +38,14 @@ if(NOT EIDOS_RELEASE)
 endif()
 message(STATUS "eidos: version ${EIDOS_VERSION_STRING}")
 
+# Black 2 / White 2 (docs/port-bw2.md): with POKEBW2_ROOT the configure plans
+# the Black 2 boot and stops; nothing below reads pokebw2 yet.
+set(POKEBW2_ROOT "" CACHE PATH "Path to a pokebw2 checkout (Black 2 / White 2)")
+if(POKEBW2_ROOT)
+    include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/bw2.cmake)
+    return()
+endif()
+
 set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
