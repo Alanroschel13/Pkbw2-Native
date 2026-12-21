@@ -433,6 +433,23 @@ def port_defines(idx, name, addr, shim_defines, shim_addrs, lib_names):
     return getattr(idx, "addr_map", None) is None and "func_%08X" % addr in shim_defines
 
 
+def used_link_constants(lcs, root):
+    """The link constants (closure.pokebw2_link_constants) that some C file
+    or header of the checkout names: the delinks give every section of every
+    module a START and an END, and only a handful are ever read."""
+    if not lcs:
+        return {}
+    seen = set()
+    for top in ("src", "lib", "include"):
+        for dirpath, _dirs, files in os.walk(os.path.join(root, top)):
+            for fname in files:
+                if fname.endswith((".c", ".h")):
+                    with open(os.path.join(dirpath, fname), encoding="latin-1") as fh:
+                        seen.update(re.findall(r"\b[A-Z][A-Z0-9_]*_(?:START|END|SIZE|LO|HI)\b"
+                                               r"|\bSDK_\w+", fh.read()))
+    return {k: v for k, v in lcs.items() if k in seen}
+
+
 def defined_names(idx, source):
     """A matched source's non-static names, the SDK names at their
     addresses, and the address spelling (func_XXXXXXXX) of each, so that a
@@ -1427,6 +1444,18 @@ def generate(args):
             known_addr.setdefault(name, addr)
 
     pending_data = []          # (unit, name, address)
+    if idx.addr_map is not None:
+        # pokebw2: the linker symbols whose address is their value reach a
+        # unit through the SDK's macros (HW_IRQ_STACK_SIZE is
+        # (u32)SDK_IRQ_STACKSIZE), which the scan does not expand.  Every
+        # pokebw2 unit's header names all of them: `#define X (*bw_lc_X)`
+        # keeps the SDK's `extern u8 X[];` a valid declaration, and a unit
+        # that never names X is unaffected.
+        lcs = used_link_constants(getattr(idx, "link_constants", {}), closure.ROOT)
+        for unit in units:
+            if unit.rel is not None:
+                unit.consts |= set(lcs)
+        consts.update(lcs)
     for unit in units:
         for name, addr, kind, klass in refs_of(unit):
             if name in data_bound:

@@ -173,6 +173,21 @@ jobs:
           done
           ! grep -qE '"(AllocFromHead|AllocFromTail|NNS_FndFreeToExpHeap|NNS_FndAllocFromExpHeapEx|NNS_FndResizeForMBlockExpHeap|NNS_FndGetSizeForMBlockExpHeap|OS_AllocFromArenaLo|GFL_HeapGetLastResult)"' \
               ../build/bw2/bw2gen/boot_link.c || { echo "the heap is stubbed"; exit 1; }
+          # The Eidos layers Black 2 links (tools/bw2_platform.txt): the ARM7,
+          # the 3D hardware, the frame loop, and sdk/bw2/'s mod, language
+          # and link layers turned off; each must be defined in the link.
+          for name in bw_arm7_boot g3d_hw_claim eidos_frame_tick bw_mod_slot_lookup \
+                      bw_lang_active bw_link_wireless_on NNS_FndGetGroupIDForMBlockExpHeap; do
+            nm --defined-only "$linked" | awk -v n="$name" '$3 == n { f = 1 } END { exit !f }' \
+              || { echo "$name is not in the link"; exit 1; }
+          done
+          # The linker symbols pokebw2 reads as numbers (closure.py, from
+          # linker_symbols.toml and the delinks): link constants, not externs.
+          grep -E '^link constants: ([89]|[1-9][0-9]+) ' ../build/bw2/bw2gen/boot_link_report.txt \
+            || { echo "the link constants are missing"; exit 1; }
+          if nm -u "$linked" | grep -qE ' U (SDK_[A-Z_]+|ITCM_BSS_END|OV290_BSS_END|ARM9_CTOR_START)$'; then
+            echo "a link constant is left undefined"; exit 1
+          fi
           n=$(find ../build/bw2/CMakeFiles/eidos_bw2_boot_game.dir -name '*.o' | wc -l)
           echo "objects: $n"
           test "$n" -ge 500 || { echo "too few Black 2 objects: $n"; exit 1; }

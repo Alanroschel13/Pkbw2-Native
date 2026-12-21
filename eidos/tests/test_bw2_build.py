@@ -10,6 +10,7 @@ by an address that only coincides.
 """
 
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -99,9 +100,13 @@ class BuildOnPokebw2Test(unittest.TestCase):
         self.assertEqual(open_refs, {("SDK_IRQ_STACKSIZE", "const", "0x00000800"): ["src/a.c"]})
 
     def test_link_constants(self):
-        self.assertEqual(closure.pokebw2_link_constants(str(self.root), "b2_us"),
+        lcs = closure.pokebw2_link_constants(str(self.root), "b2_us")
+        # the SDK's names; the rest are the modules' section bounds (delinks.txt)
+        self.assertEqual({k: v for k, v in lcs.items() if k.startswith("SDK_")},
                          {"SDK_IRQ_STACKSIZE": 0x800, "SDK_SYS_STACKSIZE": 0x1800,
                           "SDK_AUTOLOAD_DTCM_START": 0x02FE0000})
+        self.assertTrue(all(re.match(r"(ARM9|ITCM|DTCM|LTD_AUTOLOAD_\d+|OV\d+|[A-Z0-9_]+)_[A-Z]+_(START|END)$", k)
+                            for k in lcs if not k.startswith("SDK_")))
         refs = {name: (klass, detail) for name, klass, detail in self.idx.refs("src/a.c")}
         self.assertEqual(refs["SDK_IRQ_STACKSIZE"], ("const", "0x00000800"))
         # a pokebw2 object under an SDK_ name is still the link constant
@@ -418,10 +423,6 @@ class AddrmapTest(unittest.TestCase):
         self.assertEqual([hex(a) for a in declared if a not in table], [])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class PortSpellingScanTest(unittest.TestCase):
     """bootlink.scan_file with the gamespell.h pairs: a Black 2 port source is
     scanned as the compiler sees it (the wrapper forces the header in), so its
@@ -442,3 +443,57 @@ class PortSpellingScanTest(unittest.TestCase):
             # no pairs: the file as written
             self.assertIn("func_02060A08", bootlink.scan_file(str(src), rename={}).defined)
             self.assertIn("func_02060A08", bootlink.scan_file(str(src)).defined)
+
+
+class Bw2LinkConstantsTest(unittest.TestCase):
+    """closure.pokebw2_link_constants reads the section bounds from each
+    module's delinks.txt, and bootlink keeps only the names a source reads."""
+
+    def test_section_bounds_from_delinks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "config").mkdir()
+            (root / "config" / "linker_symbols.toml").write_text(
+                "# stacks\nSDK_IRQ_STACKSIZE = 0x800\n", encoding="utf-8")
+            for mod, rows in (("arm9", "    .ctor       start:0x0209907c end:0x0209907c kind:rodata\n"),
+                              ("arm9/itcm", "    .bss        start:0x01ff93a0 end:0x01ff93a0 kind:bss\n"),
+                              ("arm9/overlays/ov290",
+                               "    .bss        start:0x021fd080 end:0x021fd080 kind:bss\n")):
+                d = root / "config" / "b2_us" / mod
+                d.mkdir(parents=True)
+                (d / "delinks.txt").write_text(rows + "\nsrc/x.c:\n    .text start:0x1 end:0x2\n",
+                                               encoding="utf-8")
+            lcs = closure.pokebw2_link_constants(str(root), "b2_us")
+            self.assertEqual(lcs["SDK_IRQ_STACKSIZE"], 0x800)
+            self.assertEqual(lcs["ARM9_CTOR_START"], 0x0209907C)
+            self.assertEqual(lcs["ITCM_BSS_END"], 0x01FF93A0)
+            self.assertEqual(lcs["OV290_BSS_END"], 0x021FD080)
+            # the per-file rows after the section list are not sections
+            self.assertNotIn("ARM9_TEXT_START", lcs)
+            (root / "lib").mkdir()
+            (root / "lib" / "a.c").write_text("return OV290_BSS_END;\n", encoding="utf-8")
+            used = bootlink.used_link_constants(lcs, str(root))
+            # SDK_IRQ_STACKSIZE: no source of this checkout names it
+            self.assertEqual(set(used), {"OV290_BSS_END"})
+
+
+class ShimSpellingsTest(unittest.TestCase):
+    """bootlink.Shims with gamespell.h's pairs (Black 2's generate) and
+    without them (Black's, and Black 2's plan)."""
+
+    def test_shim_defines_the_spelled_name(self):
+        class Idx:
+            sources = {}
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "os_arena.c"
+            src.write_text("void *sub_02086788(unsigned id) { return 0; }\n", encoding="utf-8")
+            spelled = bootlink.Shims(Idx(), [str(src)], spellings={"sub_02086788": "OS_AllocFromArenaLo"})
+            self.assertIn("OS_AllocFromArenaLo", spelled.defines)
+            self.assertNotIn("sub_02086788", spelled.defines)
+            plain = bootlink.Shims(Idx(), [str(src)])
+            self.assertIn("sub_02086788", plain.defines)
+
+
+if __name__ == "__main__":
+    unittest.main()
+

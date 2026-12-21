@@ -35,3 +35,17 @@ u32 NNS_FndResizeForMBlockExpHeap(void *heap, void *memBlock, u32 size)
     bw_block_set_size(memBlock, size);
     return size;
 }
+
+/*
+ * The group a block was allocated under (the heap's group id at the time,
+ * NNS_FndSetGroupIDForExpHeap).  A host block keeps none, so every block is
+ * group 0.  The one reader, the DWC wrapper's free
+ * (device_dwc_wrapper_common.c), picks which heap to hand the block back
+ * to by it; on host blocks both heaps' free is bw_block_free, so the
+ * answer changes nothing.
+ */
+u16 NNS_FndGetGroupIDForMBlockExpHeap(const void *memBlock)
+{
+    (void)memBlock;
+    return 0;
+}
