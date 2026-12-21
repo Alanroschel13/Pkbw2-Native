@@ -54,6 +54,9 @@ file(WRITE ${EIDOS_BW2_DIR}/shim_sources.txt "${_bw2_shim_txt}\n")
 # No library-matched sources yet: the eidos library compiles none of
 # pokebw2's units.
 file(WRITE ${EIDOS_BW2_DIR}/library_matched.txt "")
+# sdk/inline/: C bodies for asm the copy keeps in its unit (tools/gamecut.py,
+# inline_definition); outside the glob above, read by the plan.
+file(GLOB _bw2_inline CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/sdk/inline/*.c)
 
 message(STATUS "EIDOS_BW2: planning the Black 2 boot (tools/bootlink.py plan)")
 execute_process(
@@ -82,7 +85,8 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     ${CMAKE_CURRENT_SOURCE_DIR}/tools/bootlink.py
     ${CMAKE_CURRENT_SOURCE_DIR}/tools/closure.py
     ${CMAKE_CURRENT_SOURCE_DIR}/tools/bw2_addrmap.tsv
-    ${_bw2_shims})
+    ${CMAKE_CURRENT_SOURCE_DIR}/tools/gamecut.py
+    ${_bw2_shims} ${_bw2_inline})
 # The port's spellings of game functions are Black's (stubs/reimpl_*, the
 # shims' func_/sub_ names): tools/gamespell.py writes the header that gives
 # them their Black 2 names, as it does for Black's src/game.  The boot's
