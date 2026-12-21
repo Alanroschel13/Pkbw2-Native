@@ -172,6 +172,19 @@ typedef struct OSIrqCallbackInfo {
  */
 #define BW_OS_IRQ_TABLE_MAX   32
 #define BW_OS_IRQ_CALLBACKS   12
+#ifdef EIDOS_FAMILY_BW2
+/*
+ * Black 2: pokebw2's units name the two tables (os_irqTable.c; b2_us has
+ * OS_IRQTable at DTCM 0x02FE0020 and OSi_IrqCallbackInfo at 0x0214C178), and
+ * its OS_SetIrqFunction and OSi_Enter*Callback, which the boot keeps, write
+ * them.  The port's storage takes those names, so the copy of os_irqTable.c
+ * declares them extern (tools/bootlink.py, data cut) and one table serves the
+ * game's writes and this dispatcher's reads.  Same layout in both games
+ * (nitro/os.h: func, enable, arg; 12 slots).
+ */
+#define g_02FE0020 OS_IRQTable
+#define g_02150F38 OSi_IrqCallbackInfo
+#endif
 extern OSIrqFunction     g_02FE0020[BW_OS_IRQ_TABLE_MAX];
 extern OSIrqCallbackInfo g_02150F38[BW_OS_IRQ_CALLBACKS];
 

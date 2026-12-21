@@ -294,9 +294,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CONFIGURATION_TYPES AND NOT 
     # Keep them separate from port wrappers and the game-specific SDK state.
     add_library(eidos_bw2_boot_platform OBJECT
         sdk/dsmem.c sdk/host_vm.c sdk/panic.c sdk/crash_log.c
-        sdk/plat_crash.c sdk/plat_dir.c sdk/plat_save.c)
+        sdk/plat_crash.c sdk/plat_dir.c sdk/plat_save.c
+        # the interrupt tables and their dispatcher: under EIDOS_FAMILY_BW2
+        # they carry pokebw2's names (sdk/os.h), one storage for both sides
+        sdk/os_interrupt.c)
     set_target_properties(eidos_bw2_boot_platform PROPERTIES C_STANDARD 11 C_EXTENSIONS ON)
-    target_compile_definitions(eidos_bw2_boot_platform PRIVATE _DEFAULT_SOURCE)
+    target_compile_definitions(eidos_bw2_boot_platform PRIVATE _DEFAULT_SOURCE EIDOS_FAMILY_BW2)
     set(_bw2_link_objects
         "$<TARGET_OBJECTS:eidos_bw2_boot_game>;$<TARGET_OBJECTS:eidos_bw2_boot_support>;$<TARGET_OBJECTS:eidos_bw2_boot_platform>")
     set(_bw2_link_inputs ${EIDOS_BW2_DIR}/boot_objects.rsp)

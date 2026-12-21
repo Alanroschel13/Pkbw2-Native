@@ -249,9 +249,8 @@ Com isso, o `generate` do BW2 termina com rc=0 pela primeira vez: 546 unidades d
 armazenamento e nenhuma definição duplicada. Ainda faltam:
 
 - 251 funções sem definição viram stub (`open`), e 31 asm ainda não têm substituto;
-- `OS_IRQTable` e `OSi_IrqCallbackInfo` de `os_irqTable.c` têm nomes diferentes dos do shim (`g_02FE0020`,
-  `g_02150F38`), então não colidem. Mas são uma segunda cópia das mesmas tabelas, que precisa ser unificada antes de
-  compilar;
+- `OS_IRQTable` e `OSi_IrqCallbackInfo` de `os_irqTable.c` eram uma segunda cópia das tabelas do shim (feito, ver
+  "As tabelas de IRQ");
 - ligar o `generate` ao `cmake/bw2.cmake` e compilar (feito, ver abaixo).
 
 ### A compilação das unidades do BW2
@@ -310,6 +309,27 @@ de SDK. O objeto do substituto exporta `MTX_Identity33_` diretamente, o que o CI
 incluídos, 45 exportam o nome esperado no plano. A geração ainda registra 138 stubs abertos e 31 rotinas
 assembly pendentes.
 O link intermediário roda sem ROM. Ainda não há executável do jogo.
+
+### As tabelas de IRQ
+
+No BW2, o boot mantém o `OS_SetIrqFunction`, o `OS_GetIrqFunction` e os `OSi_Enter*Callback` do pokebw2, que gravam em
+`OS_IRQTable` (DTCM `0x02FE0020`) e `OSi_IrqCallbackInfo` (`0x0214C178` em `b2_us`). O despachante do shim
+(`sdk/os_interrupt.c`) lia as tabelas com os nomes do BW1, `g_02FE0020` e `g_02150F38`. Sem a unificação, um handler
+registrado pelo jogo nunca seria chamado.
+
+Com `EIDOS_FAMILY_BW2`, o `sdk/os.h` dá às duas tabelas do shim os nomes do pokebw2, e o `sdk/os_interrupt.c` as define
+com esses nomes. O plano vê a definição e o corte de dados transforma as do `os_irqTable.c` em `extern`. O resumo
+passou de 3 para 5 objetos. As structs são iguais nos dois jogos (`func`, `enable`, `arg`; 12 slots).
+
+Quanto ao reset: o pokebw2 inicializa a `OS_IRQTable` com `OS_IrqDummy` e os `OSi_IrqDma*`/`OSi_IrqTimer*`/`OSi_IrqNDma*`,
+enquanto o `bw_os_reset` zera a tabela. O comportamento é o mesmo, porque o despachante do shim leva as interrupções de
+DMA, NDMA e timers direto aos slots de callback (o papel do `OSi_IrqCallback`) e trata uma entrada vazia como o
+`OS_IrqDummy`. A diferença visível é que o `OS_GetIrqFunction` de uma interrupção sem handler devolve `NULL` em vez de
+`OS_IrqDummy`.
+
+O `sdk/os_interrupt.c` entra no link parcial (`eidos_bw2_boot_platform`, com `EIDOS_FAMILY_BW2`). O CI confere que
+cada tabela tem uma única definição, a do objeto do shim. No BW1 nada muda: o plano do boot sai idêntico (cortes e
+resumo).
 
 ## Mapa das referências do Eidos
 
@@ -478,9 +498,8 @@ manifesto e o mapa nas revisões fixadas (do aletheia baixa só o `layout/functi
 
 ## Próximos passos
 
-1. **Build:** integrar o restante da biblioteca do Eidos e linkar o módulo. Começar pela camada de IRQ:
-   `OS_IRQTable` e `OSi_IrqCallbackInfo` precisam ter um único dono, mantendo os handlers iniciais e a
-   semântica de reset do BW2. Depois vêm as dependências de FS, `armdata.py` e `ovlink.py`.
+1. **Build:** integrar o restante da biblioteca do Eidos e linkar o módulo. A camada de IRQ já tem um único dono
+   ("As tabelas de IRQ"). Seguem as dependências de FS, `armdata.py` e `ovlink.py`.
 2. **Extração:** testar `bw_rom_extract` numa ROM de Black 2. É um cartucho NDSi Enhanced: confirmar que a região
    TWL é ignorada e que a FAT/FNT da parte NTR é lida inteira.
 3. **SDK:** listar as funções do SDK que o BW2 chama e que o `sdk/` ainda não tem. Os dois jogos linkam o mesmo

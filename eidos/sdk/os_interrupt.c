@@ -76,8 +76,15 @@ u32  OS_RestoreInterrupts(u32 state);
 /* The tables (os_interrupt.o, os_irqtable.o, os_irqhandler.o data)    */
 /* ------------------------------------------------------------------ */
 
+#ifdef EIDOS_FAMILY_BW2
+/* Black 2 (sdk/os.h): the names pokebw2's units give the two tables.  Spelled
+ * out, so the boot's plan sees this file define them (tools/bootlink.py). */
+OSIrqFunction     OS_IRQTable[BW_OS_IRQ_TABLE_MAX];
+OSIrqCallbackInfo OSi_IrqCallbackInfo[BW_OS_IRQ_CALLBACKS];
+#else
 OSIrqFunction     g_02FE0020[BW_OS_IRQ_TABLE_MAX];   /* OS_IRQTable          */
 OSIrqCallbackInfo g_02150F38[BW_OS_IRQ_CALLBACKS];   /* OSi_IrqCallbackInfo  */
+#endif
 OSThreadQueue     OSi_IrqThreadQueue;
 
 /* ------------------------------------------------------------------ */

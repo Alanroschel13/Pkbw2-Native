@@ -108,12 +108,10 @@ Toolchain do wasm (usado no build do BW1 e no futuro módulo BW2):
 
 Em ordem:
 
-1. **IRQ antes de ligar o restante do SDK.** Em `b2_us`, a entrada DTCM `OS_IRQTable` é
-   `0x02FE0020` e a tabela `OSi_IrqCallbackInfo` está em `0x0214C178`. O shim do Eidos ainda tem
-   os nomes `g_02FE0020` e `g_02150F38` do BW1. Escolher uma única implementação de armazenamento
-   para cada tabela de BW2 e testar DMA, NDMA e timers, incluindo a restauração dos handlers no reset.
-   Conferir `sdk/os_interrupt.c` e `lib/nitro/src/os/os_irqTable.c` da revisão fixada antes de ligar
-   o shim. O reset do Eidos zera suas tabelas, enquanto o SDK de BW2 inicializa os handlers por tabela.
+1. **IRQ (feito).** Com `EIDOS_FAMILY_BW2`, as tabelas do shim levam os nomes do pokebw2 (`OS_IRQTable`,
+   `OSi_IrqCallbackInfo`), e o corte de dados torna `extern` as do `os_irqTable.c`. O `sdk/os_interrupt.c` entra
+   no link parcial, e o CI confere que há uma única definição. Detalhes: "As tabelas de IRQ" em `docs/port-bw2.md`.
+   Falta testar DMA, NDMA e timers em execução, o que exige o módulo linkado.
 2. **Restante do link.** Usar `nm -u` para reunir os grupos de SDK e host em lotes pequenos. As
    referências `FS_*`, `OS_*` e os símbolos de overlay são pontos de partida. Integrar a biblioteca
    da plataforma ao alvo do módulo e resolver dependências de `armdata.py`, `ovlink.py` e
