@@ -28,6 +28,7 @@ git subtree pull --prefix=eidos https://github.com/Project-Holon/eidos.git main 
 | 2. Build: ler o layout do pokebw2 | **primeira peça**: o manifesto de módulos, arquivos e funções | `eidos/tools/bw2_manifest.py` |
 | 2. Build: o que o Eidos cita do Black | **medido**: o mapa por nome e a lista do que falta | `eidos/tools/bw2_portmap.py` |
 | 2. Build: parear funções sem o mesmo nome | **107 de 110** nomes do boot pareados (73 pelo código, 34 à mão); os 3 restantes só servem a um teste | `eidos/tools/bw2_namematch.py`, `eidos/tools/bw2_names.tsv` |
+| 2. Build: as unidades do pokebw2 no formato do Eidos | **feito**: as entradas que `tools/gametree.py` dá para o aletheia | `eidos/tools/bw2_gametree.py` |
 | 3. ROM: reconhecer Black 2 e White 2 | **feito no instalador**, com `-DEIDOS_FAMILY_BW2` | `eidos/install/game_family.h`, `ndsrom.c`, `setup.c` |
 
 ### Família de jogos
@@ -52,6 +53,26 @@ python3 -I eidos/tools/bw2_manifest.py --root ../pokebw2 --version b2_us --summa
 Na revisão fixada, ele lê 350 módulos (main, 5 autoloads e 344 overlays), 1.792 arquivos-fonte, todos `complete`, e
 43.402 funções. O JSON (`-o manifest.json`) traz, por módulo, as seções e endereços, os intervalos de cada arquivo e
 as funções com endereço, modo (ARM ou Thumb) e tamanho.
+
+### Unidades no formato do Eidos
+
+O build do Eidos compila o `src/game/` do aletheia, um `.c` por arquivo original (`eidos/docs/game-tree.md`). Os
+geradores (`closure.py`, `bootlink.py`, `ovlink.py`, `armdata.py`, `gamespell.py`) não leem os arquivos direto: leem
+`gametree.entries()`, uma entrada por unidade com nome, região, modo, funções e endereços. O pokebw2 já tem um arquivo
+por unidade, então o port precisa das mesmas entradas, não de outro formato de build.
+
+```sh
+python3 -I eidos/tools/bw2_gametree.py --pokebw2 ../pokebw2 --stats
+```
+
+O `bw2_gametree.py` monta essas entradas a partir do manifesto. As funções de uma unidade são os símbolos dentro das
+suas seções de código. Uma seção de outro módulo (o `.ltdmain` que arquivos do main têm na região TWL) é procurada no
+módulo que a declara. As regiões levam o nome que o aletheia usa: `arm9`, `arm9_autoload0_ITCM`, `twl` e `ovNNN`.
+
+Na revisão fixada saem 1.790 unidades C (535 do main, 5 do ITCM, 25 da TWL e 1.225 em overlays), com 43.337 das
+43.402 funções. As 65 restantes estão nos dois arquivos `.s` (`secure_area.s`, com as `SVC_*`, e `fp_fastI.s`), que
+ficam de fora como no `gametree.py`. Nenhuma função cai em duas unidades. 41 unidades só têm dados e 71 misturam ARM
+e Thumb.
 
 ## Mapa das referências do Eidos
 
@@ -144,7 +165,7 @@ Os dois rodam no job `bw2-port` do CI, sem ROM:
 cd eidos
 cc -std=c99 -Wall -Wextra -Werror -DEIDOS_FAMILY_BW2 -Iinstall -Isdk tests/test_rom_family.c \
    install/ndsrom.c install/sha1.c install/fsutil.c install/blz.c -o /tmp/trf && /tmp/trf /tmp
-python3 -I -m unittest discover -s tests -p 'test_bw2_*.py'   # 24 testes
+python3 -I -m unittest discover -s tests -p 'test_bw2_*.py'   # 30 testes
 ```
 
 O CI também compila o teste sem a macro, para garantir que o build de Black/White continua igual, e roda o
@@ -152,10 +173,11 @@ manifesto e o mapa nas revisões fixadas (do aletheia baixa só o `layout/functi
 
 ## Próximos passos
 
-1. **Build:** o `cmake/boot.cmake` compila um arquivo por função a partir de `src/matched/` do aletheia e percorre as
-   chamadas a partir de `NitroMain`. O pokebw2 tem um arquivo por unidade de código. O próximo trabalho é gerar, a
-   partir do manifesto, a lista de fontes e a tabela de overlays que o `boot.cmake`, o `overlays.cmake` e o
-   `tools/ovlink.py` esperam. Isso substitui `ALETHEIA_ROOT` por uma raiz de decomp com a família escolhida.
+1. **Build:** ligar o `bw2_gametree.py` aos geradores. O `closure.py`, o `ovlink.py` e os outros chamam
+   `gametree.entries(ROOT)` e leem também `layout/symbols_sdk.txt`, `layout/runtime_arm9.txt` e os cabeçalhos
+   `symbols:` dos arquivos do aletheia. Com a família BW2, `entries()` deve vir do pokebw2, e as tabelas de SDK e de
+   runtime devem sair do `symbols.txt` do pokebw2. Depois disso, as sementes do `boot.cmake` e a lista
+   `EIDOS_BOOT_SHIM_REPLACED` passam pela tabela de nomes (`bw2_names.tsv`).
 2. **Extração:** testar `bw_rom_extract` numa ROM de Black 2. É um cartucho NDSi Enhanced: confirmar que a região
    TWL é ignorada e que a FAT/FNT da parte NTR é lida inteira.
 3. **SDK:** listar as funções do SDK que o BW2 chama e que o `sdk/` ainda não tem. Os dois jogos linkam o mesmo
