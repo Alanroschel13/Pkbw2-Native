@@ -23,6 +23,7 @@ import bootlink  # noqa: E402
 import bw2_addrmap  # noqa: E402
 import bw2_manifest  # noqa: E402
 import closure  # noqa: E402
+import gamespell  # noqa: E402
 import gametree  # noqa: E402
 
 FILES = {
@@ -107,6 +108,41 @@ class BuildOnPokebw2Test(unittest.TestCase):
         self.idx.defines["SDK_AUTOLOAD_DTCM_START"] = "src/b.c"
         self.assertEqual(self.idx.classify("src/a.c", "SDK_AUTOLOAD_DTCM_START"),
                          ("const", "0x02FE0000"))
+
+    def test_gamespell_reads_black_spellings(self):
+        addr_of, old = gamespell.black2_readers(str(self.root), "b2_us")
+        # pokebw2 keeps func_02005420: a Black 2 address, read as it is
+        self.assertEqual(addr_of("func_02005420"), 0x02005420)
+        # a Black address the committed table knows: its Black 2 address
+        table = bw2_addrmap.read_table(TOOLS / "bw2_addrmap.tsv")
+        self.assertEqual(addr_of("func_02030F04"), table[0x02030F04])
+        self.assertIsNone(addr_of("func_0DEADBEE"))
+        self.assertIsNone(addr_of("FuncA"))
+        # no pair of the name table is defined in this small checkout ...
+        self.assertNotIn("TCBL_PopFreeTask", old)
+        # ... until Black 2's name for it is: the pair gives its address
+        sym = self.root / "config/b2_us/arm9/symbols.txt"
+        sym.write_text(sym.read_text(encoding="utf-8")
+                       + "GFL_TCBExManagerGetReadyTask kind:function(thumb,size=0x10) addr:0x02004190\n",
+                       encoding="utf-8")
+        _addr_of, old = gamespell.black2_readers(str(self.root), "b2_us")
+        self.assertEqual(old["TCBL_PopFreeTask"], 0x02004190)
+        with self.assertRaises(SystemExit):
+            gamespell.black2_readers(str(self.root), "w2_us")
+
+    def test_gamespell_port_copy_takes_the_black2_name(self):
+        # the port's copy of Black's func_02099999 is Victim's, Black 2's name
+        path = str(Path(gamespell.PORT_ROOT) / "stubs" / "reimpl_02099999.c")
+        sources = {path: "void func_02099999(void) {\n}\n"}
+        definer = {"func_02099999": path}
+        game_at = {0x02004100: "Victim"}
+        addr_of = {"func_02099999": 0x02004100}.get
+        out = gamespell.port_copies(sources, definer, {}, game_at, {"Victim"}, {},
+                                    {"stubs/reimpl_02099999.c"}, set(), addr_of)
+        self.assertEqual(out, {"func_02099999": "Victim"})
+        # read raw, the spelling would name no Black 2 function
+        self.assertEqual(gamespell.port_copies(sources, definer, {}, game_at, {"Victim"}, {},
+                                               {"stubs/reimpl_02099999.c"}, set()), {})
 
     def test_func_spellings_are_black_addresses(self):
         self.assertEqual(self.idx._name_addr("func_02099999"), 0x02004100)

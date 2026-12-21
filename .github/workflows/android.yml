@@ -112,5 +112,12 @@ jobs:
             grep -qE "[[:space:],]$name(,|\$)" "$plan/boot_cuts.txt" \
               || { echo "$name, defined in sdk/boot, was not cut"; exit 1; }
           done
+          # The port's Black spellings take their Black 2 names, through the
+          # address table: never the function at the same address in Black 2.
+          for pair in "sub_02030734 GFL_HeapAllocate" "func_02030F04 GFL_TCBExManagerGetReadyTask" \
+                      "func_0206CB8C NNSi_G3dFuncSbc_NODEMIX"; do
+            grep -qx "#define $pair" "$plan/gamespell.h" \
+              || { echo "gamespell.h lacks: $pair"; exit 1; }
+          done
           test "${units:-0}" -ge 500 && test "${cuts:-0}" -ge 150 \
             || { echo "unexpected Black 2 boot plan: units=$units cuts=$cuts"; exit 1; }

@@ -34,6 +34,13 @@ when that fingerprint changes.  --stamp prints the fingerprint of the same
 inputs, so the build can ask whether the header is current without walking
 the tree (CMakeLists.txt, "The src/game names").
 
+On a pokebw2 checkout (Black 2, docs/port-bw2.md) the port's spellings
+are still Black's: an address spelling is a Black address, translated to
+Black 2 through tools/bw2_addrmap.tsv (a func_/sub_ name pokebw2 itself
+keeps is a Black 2 address, read as it is), and a descriptive name is paired
+through tools/bw2_names.tsv.  The library compiles none of pokebw2's units,
+so no tree file provides a name.
+
     gamespell.py ALETHEIA_ROOT -o OUT.h DIR [DIR ...]
     gamespell.py --stamp ALETHEIA_ROOT -o OUT.h DIR [DIR ...]
 """
@@ -205,7 +212,7 @@ def compiled_tree_addresses(root, tree_files):
 # ---------------------------------------------------------------------------
 
 def port_copies(sources, definer, pairs, game_at, game_names, compiled,
-                 own_files, sdk_names):
+                 own_files, sdk_names, addr_of=None):
     """The port's own copies of a game function: {old spelling: tree name}.
 
     A port source that defines a name carrying a DS address and that the
@@ -232,8 +239,8 @@ def port_copies(sources, definer, pairs, game_at, game_names, compiled,
         rel = os.path.relpath(path, PORT_ROOT).replace("\\", "/")
         if rel not in own_files:
             continue        # the boot does not compile it as the port's code
-        addr = int(m.group(1), 16)
-        target = game_at.get(addr)
+        addr = addr_of(name) if addr_of else int(m.group(1), 16)
+        target = game_at.get(addr) if addr is not None else None
         if not target or target == name:
             continue
         if target in definer:
@@ -262,13 +269,58 @@ def port_copies(sources, definer, pairs, game_at, game_names, compiled,
     return out
 
 
-def replacement_copies(cmake, sources, definer, pairs, game_at, game_names, sdk_names):
+def replacement_copies(cmake, sources, definer, pairs, game_at, game_names, sdk_names,
+                       addr_of=None):
     """Name width-dependent replacements without renaming their forwarders."""
     files = {rel
              for block in cmake_blocks(cmake, ["BW_HEAP_REIMPL", "BW_TCBL_REIMPL"])
              for rel in PORT_FILE.findall(block)}
     return port_copies(sources, definer, pairs, game_at, game_names,
-                       set(), files, sdk_names)
+                       set(), files, sdk_names, addr_of)
+
+
+def black2_readers(root, version):
+    """For a pokebw2 checkout: (addr_of, old).
+
+    addr_of(spelling) is the Black 2 address of a port's func_/sub_
+    spelling: through tools/bw2_addrmap.tsv, or as it is for a name pokebw2
+    itself keeps; None when the table has no row.  old is {Black name:
+    Black 2 address} for the descriptive names tools/bw2_names.tsv pairs
+    and the rows of tools/gamespell_extra.txt (Black addresses, translated).
+    """
+    import bw2_addrmap
+    import bw2_portmap
+    import closure
+    from pathlib import Path
+    if version != bw2_addrmap.TABLE_VERSION:
+        raise SystemExit("gamespell.py: tools/bw2_addrmap.tsv is for %s, not %s"
+                         % (bw2_addrmap.TABLE_VERSION, version))
+    here = Path(os.path.dirname(os.path.abspath(__file__)))
+    table = bw2_addrmap.read_table(here / "bw2_addrmap.tsv")
+    native = closure.pokebw2_addr_names(root, version)
+
+    def addr_of(name):
+        m = ADDR.match(name)
+        if not m:
+            return None
+        addr = int(m.group(1), 16)
+        return addr if name in native else table.get(addr)
+
+    old = {}
+    bw2 = bw2_portmap.load_pokebw2(Path(root), version)
+    for name, row in bw2_portmap.load_names(here / "bw2_names.tsv").items():
+        if "@" in row["bw2_name"]:
+            continue        # a static of one file: no port source can call it
+        entry = bw2_portmap.lookup(bw2, row["bw2_name"])
+        if entry is not None:
+            old[name] = entry["addr"]
+    if os.path.exists(EXTRA_FILE):
+        with open(EXTRA_FILE, encoding="utf-8") as fh:
+            for line in fh:
+                parts = line.split("#", 1)[0].split()
+                if len(parts) == 2 and table.get(int(parts[1], 16)) is not None:
+                    old.setdefault(parts[0], table[int(parts[1], 16)])
+    return addr_of, old
 
 
 def fingerprint(root, dirs):
@@ -281,8 +333,9 @@ def fingerprint(root, dirs):
     fingerprint says whether the header is current.
     """
     h = hashlib.sha1()
-    h.update(alcache.fingerprint(root, ("src/game", "src/matched", "layout"))
-             .encode("ascii"))
+    subdirs = (("src", "lib", "config") if gametree.is_pokebw2(root)
+               else ("src/game", "src/matched", "layout"))
+    h.update(alcache.fingerprint(root, subdirs).encode("ascii"))
     stamp = os.path.join(root, ".eidos-aletheia-rev")
     if os.path.exists(stamp):
         with open(stamp, "rb") as fh:
@@ -299,7 +352,14 @@ def fingerprint(root, dirs):
                 h.update(("%s\0%d\0%d" % (os.path.relpath(path, d),
                                           st.st_size, st.st_mtime_ns))
                          .encode("utf-8", "surrogatepass"))
-    for path in (EXTRA_FILE, os.path.abspath(__file__)):
+    here = os.path.dirname(os.path.abspath(__file__))
+    if gametree.is_pokebw2(root):
+        h.update(("version=%s" % os.environ.get("EIDOS_BW2_VERSION", "b2_us")).encode("ascii"))
+    for path in (EXTRA_FILE, os.path.abspath(__file__),
+                 os.path.join(here, "bw2_addrmap.tsv"), os.path.join(here, "bw2_names.tsv"),
+                 os.path.join(here, "bw2_addrmap.py"), os.path.join(here, "bw2_portmap.py"),
+                 os.path.join(here, "bw2_manifest.py"), os.path.join(here, "bw2_gametree.py"),
+                 os.path.join(here, "closure.py")):
         if os.path.exists(path):
             with open(path, "rb") as fh:
                 h.update(fh.read())
@@ -358,40 +418,58 @@ def main():
     sources = port_sources(a.dirs)
     used, defined, definer = port_names(sources)
     game_at, game_names = {}, set()
+    black2_sdk = set()
     for e in gametree.entries(a.root):
         game_names.update(e["functions"])
+        # pokebw2's NitroSDK, DWC and the other libraries: Black's
+        # layout/symbols_sdk.txt, which leaves NitroSystem (NNS) out
+        src = e.get("source", "")
+        if src.startswith("lib/") and not src.startswith("lib/nnsys/"):
+            black2_sdk.update(e["functions"])
         if e["region"].startswith("ov"):
             continue
         for n, addr in zip(e["functions"], e["addresses"]):
             if addr is not None:
                 game_at.setdefault(addr, n)
-    old = dict(alcache.memo(a.root, "gamespell.matched_addresses", ("src/matched",),
-                            lambda: matched_addresses(a.root)))
+    addr_of = None
+    if gametree.is_pokebw2(a.root):
+        addr_of, old = black2_readers(a.root, os.environ.get("EIDOS_BW2_VERSION", "b2_us"))
+    else:
+        old = dict(alcache.memo(a.root, "gamespell.matched_addresses", ("src/matched",),
+                                lambda: matched_addresses(a.root)))
     # Names the port still uses that the checkout's src/matched no longer
     # spells (renamed there too): tools/gamespell_extra.txt, `name address`.
-    if os.path.exists(EXTRA_FILE):
+    if addr_of is None and os.path.exists(EXTRA_FILE):
         with open(EXTRA_FILE, encoding="utf-8") as fh:
             for line in fh:
                 parts = line.split("#", 1)[0].split()
                 if len(parts) == 2:
                     old.setdefault(parts[0], int(parts[1], 16))
     pairs = {}
+    untranslated = []
     for name in sorted(used - defined - game_names):
         m = ADDR.match(name)
         if not m and not re.search(r"[A-Z]|^_", name):
             continue        # memset, close: a C library or local's word
-        addr = int(m.group(1), 16) if m else old.get(name)
+        if m:
+            addr = addr_of(name) if addr_of else int(m.group(1), 16)
+            if addr is None:
+                untranslated.append(name)
+        else:
+            addr = old.get(name)
         target = game_at.get(addr) if addr is not None else None
         if target and target != name:
             pairs[name] = target
     # The port's own copies of a game function: the tree's copy is cut from
     # the build, so the port's copy carries the tree's name.
     shims, boot_sources, tree_files = build_lists()
-    compiled = compiled_tree_addresses(a.root, tree_files)
-    sdk_names = set(gametree._symbol_table(a.root, "layout/symbols_sdk.txt"))
+    # pokebw2: the library compiles none of the checkout's units
+    compiled = {} if addr_of else compiled_tree_addresses(a.root, tree_files)
+    sdk_names = (black2_sdk if addr_of
+                 else set(gametree._symbol_table(a.root, "layout/symbols_sdk.txt")))
     for name, target in port_copies(sources, definer, pairs, game_at,
                                     game_names, compiled,
-                                    shims | boot_sources, sdk_names).items():
+                                    shims | boot_sources, sdk_names, addr_of).items():
         if target != name and name not in game_names:
             pairs[name] = target
     # These lists replace matched sources at a different pointer width.
@@ -399,7 +477,7 @@ def main():
     # also includes the mutually exclusive matched source at that address.
     cmake = read_text(os.path.join(PORT_ROOT, "CMakeLists.txt"))
     pairs.update(replacement_copies(cmake, sources, definer, pairs, game_at,
-                                    game_names, sdk_names))
+                                    game_names, sdk_names, addr_of))
     lines = ["#define %s %s\n" % (name, pairs[name]) for name in sorted(pairs)]
     text = ("/* Generated by tools/gamespell.py: the port's spellings of game\n"
             " * functions src/game names otherwise (docs/game-tree.md).  A target\n"
@@ -423,6 +501,12 @@ def main():
     with open(a.out + ".inputs", "w", encoding="utf-8") as fh:
         fh.write(stamp + "\n")
     print("gamespell.py: %d spellings" % len(lines))
+    if untranslated:
+        # pokebw2: Black addresses tools/bw2_addrmap.tsv has no row for (it
+        # covers sdk/ and stubs/); these keep Black's spelling
+        print("gamespell.py: %d Black spellings with no Black 2 address, kept: %s"
+              % (len(untranslated), " ".join(untranslated[:8])
+                 + (" ..." if len(untranslated) > 8 else "")))
 
 
 if __name__ == "__main__":
