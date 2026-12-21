@@ -19,9 +19,13 @@ This module writes the same three lists for Black 2, in pokebw2's paths:
 
   seeds         `main` (Black 2's NitroMain), and with all_game every C unit
                 of pokebw2's `main` module;
-  replaced      lib/nitro/src/init/crt0.c, and src/system/game/game_dsi.c,
+  replaced      lib/nitro/src/init/crt0.c; src/system/game/game_dsi.c,
                 Black 2's app_env.c (stubs/game_dsi_bw2.c, under Black 2's
-                names);
+                names); and lib/nitro/src/fs/fs_overlay_digest.c, which only
+                holds the room for the overlays' digests (SDK_OVERLAY_DIGEST):
+                left out, the name is a link constant again, as it is for
+                Black, and reads the table in the player's own ARM9 image
+                beside SDK_OVERLAY_DIGEST_END;
   port sources  sdk/boot/*.c, stubs/game_crt0.c and stubs/game_dsi_bw2.c.
 
 The rest of Black's lists is not carried over yet: the stubs/reimpl_ files
@@ -49,10 +53,14 @@ import bw2_manifest  # noqa: E402
 
 # Black 2's NitroMain
 SEEDS = ["main"]
-# pokebw2 unit -> the port source that stands in for it (paths in eidos)
+# pokebw2 unit -> the port source that stands in for it (paths in eidos), or
+# None for a unit left out with no stand-in
 REPLACED = {
     "lib/nitro/src/init/crt0.c": "stubs/game_crt0.c",
     "src/system/game/game_dsi.c": "stubs/game_dsi_bw2.c",
+    # SDK_OVERLAY_DIGEST[]: fs_overlay.c measures it against the linker label
+    # SDK_OVERLAY_DIGEST_END, so both must be link constants (closure.py)
+    "lib/nitro/src/fs/fs_overlay_digest.c": None,
 }
 # the module whose units EIDOS_BOOT_ALL_GAME seeds (Black's src/game/arm9)
 ALL_GAME_MODULE = "main"
@@ -77,7 +85,7 @@ def replaced(units: list[dict]) -> list[str]:
 
 def port_sources(eidos: Path) -> list[str]:
     out = sorted(str(p) for p in (eidos / "sdk" / "boot").glob("*.c"))
-    out += sorted({str(eidos / p) for p in REPLACED.values()})
+    out += sorted({str(eidos / p) for p in REPLACED.values() if p is not None})
     missing = [p for p in out if not Path(p).is_file()]
     if missing:
         raise bw2_manifest.LayoutError("missing port source: " + ", ".join(missing))

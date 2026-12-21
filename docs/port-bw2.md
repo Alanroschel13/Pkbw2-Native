@@ -29,7 +29,7 @@ git subtree pull --prefix=eidos https://github.com/Project-Holon/eidos.git main 
 | 2. Build: o que o Eidos cita do Black | **medido**: o mapa por nome e a lista do que falta | `eidos/tools/bw2_portmap.py` |
 | 2. Build: parear funções sem o mesmo nome | **195 de 199** nomes pareados e revistos: 108 da primeira tabela (`cmake/` e `reimpl`), 85 grafias `func_` do port e 2 nomes iguais que apontam para outra função; 4 sem par |  `eidos/tools/bw2_namematch.py`, `eidos/tools/bw2_names.tsv` |
 | 2. Build: as unidades do pokebw2 no formato do Eidos | **feito**: as entradas que `tools/gametree.py` dá para o aletheia | `eidos/tools/bw2_gametree.py` |
-| 2. Build: os geradores do Eidos sobre o pokebw2 | **o configure do CMake planeja o boot do BW2** (`-DPOKEBW2_ROOT`): 549 unidades, 156 funções cortadas pelos shims, `crt0.c` e `game_dsi.c` substituídos inteiros | `eidos/tools/gametree.py`, `closure.py`, `bootlink.py`, `eidos/tools/bw2_addrmap.py`, `eidos/tools/bw2_boot.py`, `eidos/cmake/bw2.cmake` |
+| 2. Build: os geradores do Eidos sobre o pokebw2 | **o configure do CMake planeja o boot do BW2** (`-DPOKEBW2_ROOT`): 548 unidades, 156 funções cortadas pelos shims, `crt0.c` e `game_dsi.c` substituídos inteiros | `eidos/tools/gametree.py`, `closure.py`, `bootlink.py`, `eidos/tools/bw2_addrmap.py`, `eidos/tools/bw2_boot.py`, `eidos/cmake/bw2.cmake` |
 | 3. ROM: reconhecer Black 2 e White 2 | **feito no instalador**, com `-DEIDOS_FAMILY_BW2` | `eidos/install/game_family.h`, `ndsrom.c`, `setup.c` |
 
 ### Família de jogos
@@ -126,8 +126,8 @@ mesmas três listas nos caminhos do pokebw2:
 
 | Lista | Black (`cmake/boot.cmake`) | Black 2 (`tools/bw2_boot.py`) |
 |---|---|---|
-| Sementes | `NitroMain` e, com `EIDOS_BOOT_ALL_GAME`, `src/game/arm9/*.c` (407) | `main` e as 533 unidades C do módulo `main` |
-| Substituídas inteiras | `crt0.c`, `app_env.c` | `lib/nitro/src/init/crt0.c`, `src/system/game/game_dsi.c` |
+| Sementes | `NitroMain` e, com `EIDOS_BOOT_ALL_GAME`, `src/game/arm9/*.c` (407) | `main` e as 532 unidades C do módulo `main` |
+| Substituídas inteiras | `crt0.c`, `app_env.c` | `lib/nitro/src/init/crt0.c`, `src/system/game/game_dsi.c`, `lib/nitro/src/fs/fs_overlay_digest.c` (sem substituto) |
 | Fontes do port | `sdk/boot/*.c`, `stubs/game_crt0.c`, `stubs/game_app_env.c`, os `stubs/reimpl_*` | `sdk/boot/*.c`, `stubs/game_crt0.c`, `stubs/game_dsi_bw2.c` |
 
 O `game_dsi.c` do BW2 é o `app_env.c` do Black, função por função (`APP_ENV_IsRunOnTwl` → `isRunningOnDSi`,
@@ -143,7 +143,7 @@ um nome de `sdk/boot` não for cortado):
 
 | | Só `main` | Com o módulo `main` inteiro |
 |---|---|---|
-| Unidades na closure | 381 | 549 |
+| Unidades na closure | 380 | 548 |
 | Funções cortadas porque o port as define | 152 | 156 |
 | Corpos `asm` (com substituto em `sdk/asm`) | 87 (50) | 90 (51) |
 
@@ -178,10 +178,14 @@ versão. O `closure.py` (`pokebw2_link_constants`) lê os dois, e as constantes 
 | `SDK_AUTOLOAD_DTCM_START` | `0x02FE0000` | `os_reset_itcm.c`, `sdk/os_interrupt.c` |
 | `SDK_OVERLAY_DIGEST`, `SDK_OVERLAY_DIGEST_END` | `0x0209BC48`, `0x0209D728` | `fs_overlay.c` |
 
-Ficam sem valor só os `SDK_AUTOLOAD_*` e `SDK_LTDAUTOLOAD_*` do `crt0.c`, que o port substitui inteiro. Falta
-resolver um caso: no BW2, o `SDK_OVERLAY_DIGEST` é um vetor de verdade (`fs_overlay_digest.c`), mas o
-`SDK_OVERLAY_DIGEST_END` continua constante. A conta `SDK_OVERLAY_DIGEST_END - SDK_OVERLAY_DIGEST` do
-`fs_overlay.c` mistura as duas coisas e precisa de um shim antes do `bootlink.py generate`.
+Ficam sem valor só os `SDK_AUTOLOAD_*` e `SDK_LTDAUTOLOAD_*` do `crt0.c`, que o port substitui inteiro.
+
+No BW2, o `SDK_OVERLAY_DIGEST` é um vetor de verdade (`fs_overlay_digest.c`), mas o `SDK_OVERLAY_DIGEST_END` é um
+rótulo do linker. A conta `SDK_OVERLAY_DIGEST_END - SDK_OVERLAY_DIGEST` do `fs_overlay.c` só dá certo se os dois forem
+do mesmo tipo. Por isso o `tools/bw2_boot.py` deixa o `fs_overlay_digest.c` fora do boot (ele só reserva o espaço da
+tabela), e no pokebw2 o `closure.py` trata todo `SDK_*` com valor como constante, mesmo que uma unidade o defina. Os
+dois nomes apontam para a tabela na imagem ARM9 do próprio jogador, como no Black. O port sempre inicia como
+cartucho (`OS_GetBootType` devolve `OS_BOOTTYPE_ROM`), então essa verificação nem roda.
 
 ## Mapa das referências do Eidos
 
@@ -304,8 +308,8 @@ manifesto e o mapa nas revisões fixadas (do aletheia baixa só o `layout/functi
 
 ## Próximos passos
 
-1. **Build:** levar o configure do BW2 (`cmake/bw2.cmake`) do plano ao `bootlink.py generate`. Para isso, resolver o
-   `SDK_OVERLAY_DIGEST_END` e levar os `stubs/reimpl_*` aos nomes do BW2. Depois vêm o `ovlink.py` e o
+1. **Build:** levar o configure do BW2 (`cmake/bw2.cmake`) do plano ao `bootlink.py generate`. Para isso, levar os
+   `stubs/reimpl_*` aos nomes do BW2. Depois vêm o `ovlink.py` e o
    `armdata.py`, que ainda leem `layout/` do aletheia.
 2. **Extração:** testar `bw_rom_extract` numa ROM de Black 2. É um cartucho NDSi Enhanced: confirmar que a região
    TWL é ignorada e que a FAT/FNT da parte NTR é lida inteira.
