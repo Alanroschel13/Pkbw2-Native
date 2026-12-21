@@ -27,6 +27,13 @@ jobs:
           mkdir -p build/rom-check
           javac -d build/rom-check app/src/main/java/dev/twilight/library/Edition.java app/src/main/java/dev/twilight/library/RomFile.java tests/RomCheck.java
           java -ea -cp build/rom-check dev.twilight.library.RomCheck
+      - name: Test native ROM access
+        run: |
+          mkdir -p build/rom-check
+          c++ -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp app/src/main/cpp/rom_reader.cpp tests/native_rom_check.cpp -o build/rom-check/native_rom_check
+          build/rom-check/native_rom_check
+      - name: Set up NDK and CMake
+        run: sdkmanager 'ndk;27.0.12077973' 'cmake;3.22.1'
       - name: Build and lint
         run: gradle --no-daemon :app:assembleDebug :app:lintDebug
       - uses: actions/upload-artifact@v4

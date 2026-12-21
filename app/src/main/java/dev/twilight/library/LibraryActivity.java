@@ -166,6 +166,9 @@ public final class LibraryActivity extends Activity {
                 runOnUiThread(() -> finishImport("Não foi possível ler o arquivo. Selecione novamente."));
                 return;
             }
+            NativeRomAccess.Result access = edition == null || Thread.currentThread().isInterrupted()
+                ? NativeRomAccess.Result.UNAVAILABLE
+                : NativeRomAccess.check(getContentResolver(), uri);
             runOnUiThread(() -> {
                 if (isDestroyed() || isFinishing()) {
                     return;
@@ -179,12 +182,25 @@ public final class LibraryActivity extends Activity {
                     String previous = library.getString(edition.name(), null);
                     library.edit().putString(edition.name(), uri.toString()).apply();
                     releaseIfUnused(previous);
-                    finishImport(edition.title + " adicionado à biblioteca.");
+                    finishImport(edition.title + " adicionado à biblioteca. " + nativeAccessMessage(access));
                 } catch (SecurityException exception) {
                     finishImport("O provedor não manteve o acesso. Selecione uma cópia local.");
                 }
             });
         });
+    }
+
+    private String nativeAccessMessage(NativeRomAccess.Result access) {
+        switch (access) {
+            case READABLE:
+                return "Leitura nativa confirmada.";
+            case INVALID_LAYOUT:
+                return "O leitor nativo encontrou uma estrutura de arquivo incompatível.";
+            case LIBRARY_UNAVAILABLE:
+                return "A biblioteca nativa está indisponível neste aparelho.";
+            default:
+                return "O leitor nativo não conseguiu acessar o arquivo. Tente uma cópia local.";
+        }
     }
 
     private void finishImport(String message) {
