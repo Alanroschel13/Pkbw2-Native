@@ -62,6 +62,9 @@ class PortmapTest(unittest.TestCase):
                 "arm9/func_02005328.c\narm9_sdk/func_02085264.c\narm9/sub_02099999.c\n",
             self.eidos / "stubs" / "reimpl_02030164.c": "",
             self.eidos / "stubs" / "ov" / "patch_ov021_enceff.c": PATCH,
+            # the declared set: the ARM9 rows only (Black's overlays are not Black 2's)
+            self.eidos / "mod" / "declared_set.txt":
+                "# arm9\n0x02004010\tOS_InitThread\tarm9\tport\n0x02200000\tX\tov001\t\n",
             self.aletheia / "layout" / "function_addrs.tsv": FUNCTION_ADDRS,
         }
         arm9 = self.pokebw2 / "config" / "b2_us" / "arm9"
@@ -96,6 +99,7 @@ class PortmapTest(unittest.TestCase):
             ("cmake", "0x1ff8020"), ("cmake", "0x272fef4"),
             ("reimpl", "0x2030164"),
             ("patch", "ENCEFF_Start"), ("symbol", "OS_InitThread"), ("symbol", "d_021DB4FC"),
+            ("declared", "0x2004010"),
         ])
 
     def test_resolution(self):

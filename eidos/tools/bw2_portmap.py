@@ -8,7 +8,9 @@ addresses or names:
     `src/matched/arm9_sdk/func_02085264.c` (boot seeds, shim-replaced files);
   - stubs/reimpl_<address>.c replace ARM9 functions;
   - stubs/ov/*.c replace overlay functions (`patches: <file> <names>`) and
-    list the game symbols they call (`symbols:`, name and address).
+    list the game symbols they call (`symbols:`, name and address);
+  - mod/declared_set.txt lists the functions a mod can hook (`declared`;
+    the ARM9 rows: Black's overlays are not Black 2's).
 
 This tool resolves each reference to a function name through aletheia's
 layout/function_addrs.tsv and looks the name up in pokebw2's symbols
@@ -142,6 +144,13 @@ def eidos_references(root: Path) -> list[dict]:
                                  "addr": int(symbol["addr"], 16)})
                 elif not re.match(r"^\s*\*\s*$", line):
                     in_symbols = False
+    declared = root / "mod" / "declared_set.txt"
+    if declared.is_file():
+        for line in declared.read_text(encoding="utf-8").splitlines():
+            parts = [p.strip() for p in line.split("#", 1)[0].split("\t")]
+            if len(parts) >= 3 and parts[0].startswith("0x") and parts[2] == "arm9":
+                refs.append({"kind": "declared", "where": "mod/declared_set.txt",
+                             "region": "arm9", "addr": int(parts[0], 16)})
     return refs
 
 
@@ -212,7 +221,7 @@ def resolve(refs: list[dict], bw1: dict, bw2: dict, names: dict | None = None) -
 
 
 def summary(resolved: list[dict]) -> str:
-    kinds = ["cmake", "reimpl", "patch", "symbol"]
+    kinds = ["cmake", "reimpl", "patch", "symbol", "declared"]
     statuses = ["by_name", "by_table", "not_in_pokebw2", "unnamed", "unknown_in_aletheia"]
     lines = [f"{'':8}" + "".join(f"{s:>21}" for s in statuses) + f"{'total':>8}"]
     for kind in kinds:

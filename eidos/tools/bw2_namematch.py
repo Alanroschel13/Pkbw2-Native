@@ -270,7 +270,7 @@ def match(aletheia: Path, pokebw2: Path, eidos: Path, version: str, kinds: set[s
     # the ARM9 references (cmake, reimpl) live in the main module and its
     # autoloads; overlay references can be anywhere
     manifest = bw2_manifest.build_manifest(pokebw2, version)
-    if kinds <= {"cmake", "reimpl", "spelling"}:
+    if kinds <= {"cmake", "reimpl", "spelling", "declared"}:
         modules = {m["name"] for m in manifest["modules"] if m["kind"] != "overlay"}
         regions = {"arm9", "arm9_autoload0_ITCM", "twl"}
     else:
@@ -346,9 +346,10 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--aletheia", type=Path, required=True, help="aletheia checkout")
     parser.add_argument("--pokebw2", type=Path, required=True, help="pokebw2 checkout")
     parser.add_argument("--version", default="b2_us", help="pokebw2 version: b2_us or w2_us")
-    parser.add_argument("--kinds", default="cmake,reimpl,spelling",
+    parser.add_argument("--kinds", default="cmake,reimpl,spelling,declared",
                         help="comma-separated reference kinds: cmake, reimpl, spelling (the func_ "
-                             "addresses of sdk/ and stubs/), patch, symbol")
+                             "addresses of sdk/ and stubs/), declared (the ARM9 rows of "
+                             "mod/declared_set.txt), patch, symbol")
     parser.add_argument("-o", "--output", type=Path, help="write the table here (TSV)")
     args = parser.parse_args(argv)
     kinds = {k.strip() for k in args.kinds.split(",") if k.strip()}
