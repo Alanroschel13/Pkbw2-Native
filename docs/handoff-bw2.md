@@ -109,8 +109,11 @@ Toolchain do wasm (usado no build do BW1 e no futuro módulo BW2):
 Em ordem:
 
 1. **IRQ (feito).** Com `EIDOS_FAMILY_BW2`, as tabelas do shim levam os nomes do pokebw2 (`OS_IRQTable`,
-   `OSi_IrqCallbackInfo`), e o corte de dados torna `extern` as do `os_irqTable.c`. O `sdk/os_interrupt.c` entra
-   no link parcial, e o CI confere que há uma única definição. Detalhes: "As tabelas de IRQ" em `docs/port-bw2.md`.
+   `OSi_IrqCallbackInfo`), definidas em `sdk/bw2/os_irq_tables.c`, e o corte de dados torna `extern` as do
+   `os_irqTable.c`. O `sdk/os_interrupt.c` entra no link parcial, e o CI confere que há uma única definição.
+   Regra: fontes só do BW2 com nomes do pokebw2 ficam em `sdk/bw2/`, nunca em `sdk/*.c`, que os geradores do BW1
+   leem sem avaliar `#ifdef`. Fonte do port que usa `g_02FE0020`/`g_02150F38` precisa de `EIDOS_FAMILY_BW2` nos
+   alvos do BW2. Detalhes: "As tabelas de IRQ" em `docs/port-bw2.md`.
    Falta testar DMA, NDMA e timers em execução, o que exige o módulo linkado.
 2. **Restante do link.** Usar `nm -u` para reunir os grupos de SDK e host em lotes pequenos. As
    referências `FS_*`, `OS_*` e os símbolos de overlay são pontos de partida. Integrar a biblioteca

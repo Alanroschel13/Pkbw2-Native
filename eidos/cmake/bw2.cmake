@@ -48,6 +48,10 @@ endif()
 # replace whole game units and are the boot's own sources (port_sources.txt).
 file(GLOB _bw2_shims ${CMAKE_CURRENT_SOURCE_DIR}/sdk/*.c ${CMAKE_CURRENT_SOURCE_DIR}/stubs/*.c)
 list(FILTER _bw2_shims EXCLUDE REGEX "/stubs/game_[^/]*\\.c$")
+# sdk/bw2/: Black 2's own port sources, outside sdk/*.c so Black's generators
+# never read them (sdk/bw2/os_irq_tables.c says why).
+file(GLOB _bw2_own_shims ${CMAKE_CURRENT_SOURCE_DIR}/sdk/bw2/*.c)
+list(APPEND _bw2_shims ${_bw2_own_shims})
 list(SORT _bw2_shims)
 string(REPLACE ";" "\n" _bw2_shim_txt "${_bw2_shims}")
 file(WRITE ${EIDOS_BW2_DIR}/shim_sources.txt "${_bw2_shim_txt}\n")
@@ -297,7 +301,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CONFIGURATION_TYPES AND NOT 
         sdk/plat_crash.c sdk/plat_dir.c sdk/plat_save.c
         # the interrupt tables and their dispatcher: under EIDOS_FAMILY_BW2
         # they carry pokebw2's names (sdk/os.h), one storage for both sides
-        sdk/os_interrupt.c)
+        sdk/os_interrupt.c sdk/bw2/os_irq_tables.c)
     set_target_properties(eidos_bw2_boot_platform PROPERTIES C_STANDARD 11 C_EXTENSIONS ON)
     target_compile_definitions(eidos_bw2_boot_platform PRIVATE _DEFAULT_SOURCE EIDOS_FAMILY_BW2)
     set(_bw2_link_objects

@@ -317,9 +317,16 @@ No BW2, o boot mantém o `OS_SetIrqFunction`, o `OS_GetIrqFunction` e os `OSi_En
 (`sdk/os_interrupt.c`) lia as tabelas com os nomes do BW1, `g_02FE0020` e `g_02150F38`. Sem a unificação, um handler
 registrado pelo jogo nunca seria chamado.
 
-Com `EIDOS_FAMILY_BW2`, o `sdk/os.h` dá às duas tabelas do shim os nomes do pokebw2, e o `sdk/os_interrupt.c` as define
-com esses nomes. O plano vê a definição e o corte de dados transforma as do `os_irqTable.c` em `extern`. O resumo
-passou de 3 para 5 objetos. As structs são iguais nos dois jogos (`func`, `enable`, `arg`; 12 slots).
+Com `EIDOS_FAMILY_BW2`, o `sdk/os.h` dá às duas tabelas do shim os nomes do pokebw2, e o `sdk/bw2/os_irq_tables.c`
+as define com esses nomes. O plano lê esse arquivo como shim, e o corte de dados transforma as definições do
+`os_irqTable.c` em `extern`. O resumo passou de 3 para 5 objetos. As structs são iguais nos dois jogos (`func`,
+`enable`, `arg`; 12 slots).
+
+A definição fica em `sdk/bw2/` e não em `sdk/*.c` porque os geradores do Black (`armdata.py`, `bootlink.py`) leem
+`sdk/*.c` sem avaliar `#ifdef`, com os dois ramos. Uma definição de `OSi_IrqCallbackInfo` ali faria o BW1 parar de
+ligar esse nome ao endereço da imagem (`g_02150F38`), e o `os_irqtable.c` do Black ficaria com uma referência
+indefinida. O teste `Bw2OnlySourcesTest` impede isso. Toda fonte do port que cita `g_02FE0020` ou `g_02150F38`
+(`os_interrupt.c`, `os_alarm.c`...) precisa de `EIDOS_FAMILY_BW2` quando entra num alvo do BW2.
 
 Quanto ao reset: o pokebw2 inicializa a `OS_IRQTable` com `OS_IrqDummy` e os `OSi_IrqDma*`/`OSi_IrqTimer*`/`OSi_IrqNDma*`,
 enquanto o `bw_os_reset` zera a tabela. O comportamento é o mesmo, porque o despachante do shim leva as interrupções de
@@ -327,9 +334,9 @@ DMA, NDMA e timers direto aos slots de callback (o papel do `OSi_IrqCallback`) e
 `OS_IrqDummy`. A diferença visível é que o `OS_GetIrqFunction` de uma interrupção sem handler devolve `NULL` em vez de
 `OS_IrqDummy`.
 
-O `sdk/os_interrupt.c` entra no link parcial (`eidos_bw2_boot_platform`, com `EIDOS_FAMILY_BW2`). O CI confere que
-cada tabela tem uma única definição, a do objeto do shim. No BW1 nada muda: o plano do boot sai idêntico (cortes e
-resumo).
+O `sdk/os_interrupt.c` e o `sdk/bw2/os_irq_tables.c` entram no link parcial (`eidos_bw2_boot_platform`, com
+`EIDOS_FAMILY_BW2`). O CI confere que cada tabela tem uma única definição, a do objeto do shim. No BW1 nada muda: o
+plano do boot e a saída do `armdata.py` saem idênticos.
 
 ## Mapa das referências do Eidos
 

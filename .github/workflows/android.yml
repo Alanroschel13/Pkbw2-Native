@@ -148,9 +148,9 @@ jobs:
             END { exit !found }
           '
           # One storage for the interrupt tables (sdk/os.h): the port's
-          # os_interrupt.c defines OS_IRQTable and OSi_IrqCallbackInfo, and the
-          # copy of pokebw2's os_irqTable.c only declares them.
-          irq_obj=$(find ../build/bw2/CMakeFiles/eidos_bw2_boot_platform.dir -name 'os_interrupt.c.o' -print -quit)
+          # sdk/bw2/os_irq_tables.c defines OS_IRQTable and OSi_IrqCallbackInfo,
+          # and the copy of pokebw2's os_irqTable.c only declares them.
+          irq_obj=$(find ../build/bw2/CMakeFiles/eidos_bw2_boot_platform.dir -name 'os_irq_tables.c.o' -print -quit)
           test -n "$irq_obj"
           for name in OS_IRQTable OSi_IrqCallbackInfo; do
             nm --defined-only "$irq_obj" | awk -v n="$name" '$3 == n { f = 1 } END { exit !f }' \
