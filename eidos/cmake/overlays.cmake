@@ -263,7 +263,8 @@ function(eidos_overlays name)
         if(rel MATCHES "^src/game/")
             set(cut_args --cut-asm)
             # (the headers' stamp: the rewrite also makes the unit's header copies, cmake/dsaddr.cmake)
-            set(cut_dep ${EIDOS_GAMECUT_TOOL} ${EIDOS_GAMERETURNS} ${EIDOS_GAME_HEADERS_STAMP})
+            set(cut_dep ${EIDOS_GAMECUT_TOOL} ${EIDOS_GAMERETURNS} ${EIDOS_GAME_HEADERS_STAMP}
+                        ${EIDOS_GAMECUT_INLINE})
             # A port patch (stubs/ov/patch_*) defines some of the unit's
             # functions: tools/ovlink.py lists them in a fourth field.
             list(LENGTH parts nparts)

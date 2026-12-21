@@ -366,6 +366,89 @@ def rename_defs(text, renames):
     return "".join(pieces)
 
 
+def data_definitions(text):
+    """{name: (start, end, eq)} for every file-scope object definition with
+    one declarator (`OSThreadInfo OSi_ThreadInfo;`, `int x[4] = {...};`):
+    start and end index `text` (end one past the `;`), eq is the `=` of an
+    initialiser or None.  extern, static and typedef declarations, function
+    pointers and lists of declarators are not listed."""
+    m = _mask(text)
+    funcs = sorted((hs, be) for _n, hs, _bo, be, _a in functions(text))
+    out = {}
+    i, n = 0, len(m)
+    fi = 0
+    start = None
+    depth = paren = 0
+    while i < n:
+        while fi < len(funcs) and funcs[fi][1] <= i:
+            fi += 1
+        if fi < len(funcs) and funcs[fi][0] <= i < funcs[fi][1]:
+            i = funcs[fi][1]
+            start = None
+            continue
+        c = m[i]
+        if start is None and not c.isspace():
+            start = i
+        if c in "([":
+            paren += 1
+        elif c in ")]":
+            paren -= 1
+        elif c == "{":
+            depth += 1
+        elif c == "}":
+            depth -= 1
+        elif c == ";" and depth == 0 and paren == 0:
+            if start is not None:
+                stmt = m[start:i]
+                eq = None
+                d = p_ = 0
+                for k, ch in enumerate(stmt):
+                    if ch in "([":
+                        p_ += 1
+                    elif ch in ")]":
+                        p_ -= 1
+                    elif ch == "{":
+                        d += 1
+                    elif ch == "}":
+                        d -= 1
+                    elif ch == "=" and d == 0 and p_ == 0:
+                        eq = k
+                        break
+                head = stmt if eq is None else stmt[:eq]
+                words = re.findall(r"[A-Za-z_]\w*", head)
+                bare = re.sub(r"\{.*\}", "", head, flags=re.S)
+                if (words and words[0] not in ("extern", "static", "typedef")
+                        and "(" not in bare and "," not in bare
+                        and "#" not in text[start:start + len(head)]):
+                    decl = re.sub(r"(\s*\[[^\]]*\])+\s*$", "", head.rstrip())
+                    mm = re.search(r"([A-Za-z_]\w*)\s*$", decl)
+                    if mm and len(re.findall(r"[A-Za-z_]\w*", re.sub(r"\{.*\}", " ", decl, flags=re.S))) >= 2:
+                        out[mm.group(1)] = (start, i + 1, None if eq is None else start + eq)
+            start = None
+        i += 1
+    return out
+
+
+def extern_data(text, names):
+    """`text` with the file-scope definitions of `names` (data_definitions)
+    turned into extern declarations, the line count kept: another unit (a
+    shim) defines the object, and this one only refers to it.  Returns the
+    text and the names it changed."""
+    defs = data_definitions(text)
+    hits = sorted((defs[nm], nm) for nm in names if nm in defs)
+    pieces, last, done = [], 0, []
+    for (start, end, eq), nm in hits:
+        head = text[start:eq if eq is not None else end - 1].rstrip()
+        decl = "extern " + head + ";"
+        pad = text.count("\n", start, end) - decl.count("\n")
+        pieces.append(text[last:start])
+        pieces.append(decl + "\n" * max(pad, 0))
+        last = end
+        done.append(nm)
+    pieces.append(text[last:])
+    return "".join(pieces), done
+
+
 # sdk/inline/: C definitions for asm bodies that must stay in their unit.
 INLINE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                           "sdk", "inline")
@@ -442,8 +525,12 @@ def cut(text, drop, cut_asm, drop_decls=False, keep_decls=()):
             # the asm's line count so the lines after it keep their numbers.
             definition = inline[0]
             pad = text.count("\n", hs, be) - definition.count("\n")
+            if pad < 0:
+                raise SystemExit("gamecut: %s: the C definition of %s is %d lines longer than "
+                                 "the asm it replaces; the lines after it would move"
+                                 % (inline[1], name, -pad))
             pieces.append(text[last:hs])
-            pieces.append(definition + "\n" * max(pad, 0))
+            pieces.append(definition + "\n" * pad)
             last = be
             continue
         head = text[hs:bo].rstrip()
@@ -493,6 +580,12 @@ def cut(text, drop, cut_asm, drop_decls=False, keep_decls=()):
         # declarations here lose `static` too.
         out = re.sub(r"(?m)^([ \t]*)static[ \t]+(?=[^;{}\n]*\b%s[ \t]*\([^;{}]*\)[ \t]*;)"
                      % re.escape(name), r"\1", out)
+    # A name in `drop` that the unit defines as an object, not a function
+    # (pokebw2's os_thread.c and OSi_ThreadInfo, which sdk/os_thread.c owns):
+    # the copy only declares it.
+    data_drop = set(drop) - set(cut_names) - {f[0] for f in functions(out)}
+    if data_drop:
+        out, _data = extern_data(out, data_drop)
     # The tree's per-file header pair stays in the copy (header_renames):
     # it is the unit's own way of correcting the header's declaration of a
     # name (the header says u8 *, the unit reads the 32-bit slot), and the

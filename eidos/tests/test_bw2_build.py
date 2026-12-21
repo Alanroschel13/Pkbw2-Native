@@ -270,6 +270,43 @@ class InlineAsmTest(unittest.TestCase):
                 self.assertIn(name + "(", definition)
 
 
+class DataCutTest(unittest.TestCase):
+    """An object a shim defines: the unit's copy declares it (gamecut.extern_data)."""
+    UNIT = ("#include \"os.h\"\n\nOSThreadInfo OSi_ThreadInfo;\nstatic OSThread OSi_Idle;\n"
+            "extern int Other;\nint Table[4] = {\n    1, 2,\n    3, 4,\n};\nint a, b;\n"
+            "void (*Hook)(void);\ntypedef int Word;\n\n"
+            "OSThread *OS_GetCurrentThread(void) {\n    int local = 1;\n    return OSi_ThreadInfo.current;\n}\n")
+
+    def test_data_definitions(self):
+        import gamecut
+        self.assertEqual(sorted(gamecut.data_definitions(self.UNIT)), ["OSi_ThreadInfo", "Table"])
+
+    def test_cut_declares_the_object(self):
+        import gamecut
+        out, cut = gamecut.cut(self.UNIT, {"OSi_ThreadInfo", "Table", "OS_GetCurrentThread"}, True)
+        self.assertEqual(cut, ["OS_GetCurrentThread"])
+        self.assertIn("extern OSThreadInfo OSi_ThreadInfo;\n", out)
+        self.assertIn("extern int Table[4];\n", out)
+        self.assertNotIn("3, 4", out)
+        self.assertIn("static OSThread OSi_Idle;", out)
+        self.assertEqual(out.count("\n"), self.UNIT.count("\n"))
+
+    def test_no_drop_no_change(self):
+        import gamecut
+        self.assertEqual(gamecut.cut(self.UNIT, set(), True)[0], self.UNIT)
+
+    def test_longer_inline_definition_is_refused(self):
+        import gamecut
+        saved = gamecut._INLINE
+        try:
+            gamecut._INLINE = {"Spin": [(gamecut._norm_asm("bx lr"),
+                                         "void Spin(void) {\n\n\n\n}", "sdk/inline/Spin.c")]}
+            with self.assertRaises(SystemExit):
+                gamecut.cut("asm void Spin(void) {\n    bx lr\n}\n", set(), True)
+        finally:
+            gamecut._INLINE = saved
+
+
 class AddrmapTest(unittest.TestCase):
     BW1 = {("arm9", 0x02010000): {"region": "arm9", "addr": 0x02010000, "name": "OS_Same", "file": "x.c"},
            ("arm9", 0x02010100): {"region": "arm9", "addr": 0x02010100, "name": "GAME_Old", "file": "y.c"},

@@ -532,9 +532,14 @@ if(NOT _boot_rc EQUAL 0)
     message(FATAL_ERROR "EIDOS_BOOT: tools/bootlink.py plan failed (${_boot_rc}): "
                         "fix EIDOS_BOOT_SHIM_REPLACED in cmake/boot.cmake\n${_boot_err}")
 endif()
+# sdk/inline/: asm bodies the cut copy keeps as C (tools/gamecut.py,
+# inline_definition); the plan reads them, so a new one re-plans.
+file(GLOB _boot_inline CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/sdk/inline/*.c)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     ${CMAKE_CURRENT_SOURCE_DIR}/tools/bootlink.py
-    ${CMAKE_CURRENT_SOURCE_DIR}/tools/closure.py)
+    ${CMAKE_CURRENT_SOURCE_DIR}/tools/closure.py
+    ${CMAKE_CURRENT_SOURCE_DIR}/tools/gamecut.py
+    ${_boot_inline})
 # A new image changes the veneer set: re-plan.  Only when it exists, so a
 # build with no game data is not reconfigured on every run.
 if(EXISTS "${EIDOS_BOOT_ARM9_IMAGE}")

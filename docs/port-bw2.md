@@ -224,8 +224,31 @@ número de linhas. O plano registra a troca como `inline` em `boot_asm.txt` e n�
 aletheia lê `g_0215142C`, então no BW1 nada casa e o corte continua igual. `sdk/inline/` fica fora do glob `sdk/*.c`
 dos shims, e o configure do BW2 roda de novo quando um arquivo de lá muda.
 
-Com isso o `generate` não tem mais dado sem armazenamento. Ainda sai com rc=1 por três dados definidos duas vezes, no
-shim e na unidade do pokebw2: `OSi_IrqThreadQueue`, `OSi_ThreadInfo` e `cardi_common`.
+Com isso o `generate` não tem mais dado sem armazenamento. Se uma definição de `sdk/inline/` for mais longa que o asm
+que substitui, o `gamecut` para com erro em vez de deslocar as linhas seguintes. O `dsaddr.cmake`, o `overlays.cmake`
+e o `boot.cmake` refazem a cópia cortada e o plano quando um arquivo de lá muda.
+
+### Dados que o shim define
+
+No BW1, as unidades de `src/game` deixam os dados do SDK para os nomes `g_` da imagem, e o shim guarda o estado do port
+(`OSi_ThreadInfo` em `sdk/os_thread.c`, `OSi_IrqThreadQueue` em `sdk/os_interrupt.c`, `cardi_common` em
+`sdk/boot/card_state.c`). No pokebw2, as unidades do SDK definem esses mesmos objetos, e o `generate` acusava três
+definições duplicadas.
+
+No pokebw2, o plano põe na lista de cortes todo objeto de arquivo que a unidade define e que um shim também define.
+O `gamecut.cut` troca essa definição por uma declaração `extern`, sem o inicializador e com o mesmo número de linhas
+(`gamecut.data_definitions` e `extern_data`). Só entram definições com um declarador: `static`, `extern`, `typedef`,
+ponteiros de função e listas (`int a, b;`) ficam como estão. O resumo do plano conta esses objetos à parte. No BW1 a
+regra não roda, e as 55 unidades cortadas do plano saem iguais byte a byte.
+
+Com isso, o `generate` do BW2 termina com rc=0 pela primeira vez: 546 unidades do pokebw2, 60 do port, nenhum dado sem
+armazenamento e nenhuma definição duplicada. Ainda faltam:
+
+- 251 funções sem definição viram stub (`open`), e 31 asm ainda não têm substituto;
+- `OS_IRQTable` e `OSi_IrqCallbackInfo` de `os_irqTable.c` têm nomes diferentes dos do shim (`g_02FE0020`,
+  `g_02150F38`), então não colidem. Mas são uma segunda cópia das mesmas tabelas, que precisa ser unificada antes de
+  compilar;
+- ligar o `generate` ao `cmake/bw2.cmake` e compilar.
 
 ## Mapa das referências do Eidos
 
