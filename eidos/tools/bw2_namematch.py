@@ -339,7 +339,7 @@ def main(argv: list[str]) -> int:
                 print(f"bw2_namematch: {error}", file=sys.stderr)
                 return 1
         write_table(args.output, rows)
-    counts = {v: sum(r["verdict"] == v for r in rows) for v in ("candidate", "callsite", "weak", "none")}
+    counts = {v: sum(r["verdict"] == v for r in rows) for v in ("candidate", "callsite", "manual", "weak", "none")}
     print(f"{len(rows)} names: " + ", ".join(f"{c} {v}" for v, c in counts.items()))
     return 0
 

@@ -27,7 +27,7 @@ git subtree pull --prefix=eidos https://github.com/Project-Holon/eidos.git main 
 |---|---|---|
 | 2. Build: ler o layout do pokebw2 | **primeira peça**: o manifesto de módulos, arquivos e funções | `eidos/tools/bw2_manifest.py` |
 | 2. Build: o que o Eidos cita do Black | **medido**: o mapa por nome e a lista do que falta | `eidos/tools/bw2_portmap.py` |
-| 2. Build: parear funções sem o mesmo nome | **73 de 110** nomes do boot pareados pelo código | `eidos/tools/bw2_namematch.py`, `eidos/tools/bw2_names.tsv` |
+| 2. Build: parear funções sem o mesmo nome | **107 de 110** nomes do boot pareados (73 pelo código, 34 à mão); os 3 restantes só servem a um teste | `eidos/tools/bw2_namematch.py`, `eidos/tools/bw2_names.tsv` |
 | 3. ROM: reconhecer Black 2 e White 2 | **feito no instalador**, com `-DEIDOS_FAMILY_BW2` | `eidos/install/game_family.h`, `ndsrom.c`, `setup.c` |
 
 ### Família de jogos
@@ -103,10 +103,22 @@ Ele usa dois métodos:
    que o Black faz inline fez o alinhamento escorregar (`POKE_TOOL_ApplyNatureModifier` → `PokemonParty_SetParam`).
 
 Resultado para os 111 nomes de `cmake/` e `reimpl` (os de `reimpl` também aparecem no `cmake/`): 29 `candidate`,
-45 `callsite` e 37 `weak`. Os `weak` não são usados: na amostra que conferi, erravam. Conferi 13 pares lendo os dois
-lados (`review` = `ok` na tabela). Entre eles estão `NitroMain` → `main`, o laço principal inteiro (`GFL_USE_*` →
-`GFLAppUpdate`, `GameUpdate`, `GameUpdateVBlank`...) e `POKE_TOOL_CalcParam` → `PokemonParty_RecalcStatsCore`. Os
-outros 61 estão como `auto`.
+45 `callsite` e 37 `weak`. Os `weak` não são usados. Muitas vezes acertam o arquivo, mas confundem funções irmãs
+(as três `CLACT_Set*AnimSeq` caíam na mesma). Conferi 13 pares lendo os dois lados (`review` = `ok` na tabela). Entre
+eles estão `NitroMain` → `main`, o laço principal inteiro (`GFL_USE_*` → `GFLAppUpdate`, `GameUpdate`,
+`GameUpdateVBlank`...) e `POKE_TOOL_CalcParam` → `PokemonParty_RecalcStatsCore`. Os outros 61 estão como `auto`.
+
+Os 37 `weak` foram revistos à mão, lendo os dois lados. 34 viraram `manual`: partículas, `CLACT`, `TCBL`, `ARC_TOOL`,
+expheap, `GFL_USE_*`, personal etc. Alguns exemplos:
+
+- `GFL_USE_VBlankHandler` → `GFLAppIRQVBlank`
+- `GFL_USE_AddMainTask` → `GFL_VBlankTCBAdd` (a lista que o aletheia chama de "main" roda no VBlank)
+- `MSL_C_LIB_EmptyStub` → `CTRDGi_DummyCallback`
+- `POKE_PERSONAL_LoadData` → `PML_PersonalFetchBW2`
+
+Os 3 restantes (`APP_POWER_IsReady`, `APP_POWER_IsSupported`, `OVERLAY_LAUNCH_Driver`) estão como `wrong`. Eles só
+servem ao teste `test_armdata_real`, que lê a tabela de procs em 0x020A0480 do Black, e não ao boot. O port escolhe
+amostras próprias do BW2 para esse teste.
 
 Para marcar um par, troque `review` para `ok` ou `wrong`. Um par achado à mão entra com `verdict` = `manual` e
 `review` = `ok`. Rodar a ferramenta de novo mantém as revisões dos pares que não mudaram e as linhas `manual`, e o
@@ -117,8 +129,8 @@ Com a tabela, o mapa fica assim:
 
 | Onde | Mesmo nome | Pela tabela | Falta | Total |
 |---|---|---|---|---|
-| `cmake/` | 186 | 73 | 37 | 296 |
-| `stubs/reimpl_*` | 3 | 16 | 6 | 25 |
+| `cmake/` | 186 | 107 | 3 (só teste) | 296 |
+| `stubs/reimpl_*` | 3 | 22 | 0 | 25 |
 
 A comparação já mostra diferenças reais do BW2. O `GameInit` carrega os overlays 12 e 27, enquanto o
 `GFL_USE_InitGameSystems` do Black carrega o 10 e o 11. O `PML_PersonalLoadBW2` existe ao lado de um
@@ -140,10 +152,8 @@ manifesto e o mapa nas revisões fixadas (do aletheia baixa só o `layout/functi
 
 ## Próximos passos
 
-0. **Fechar a tabela do boot:** revisar os 61 pares `auto` e achar à mão os 37 nomes `weak` (os 6 do `reimpl` estão
-   entre eles), registrando cada um como `manual`. Os handlers de interrupção (`GFL_USE_VBlankHandler`, ...) são passados como argumento, não chamados,
-   e por isso o alinhamento de chamadas não os acha. O `main` do BW2 mostra quem são: `GFLAppIRQHBlank` e
-   `GFLAppIRQVBlank`.
+0. **Revisar os 61 pares `auto`** da tabela (os `candidate` e `callsite` ainda não lidos). Os nomes do boot já têm
+   par.
 1. **Build:** o `cmake/boot.cmake` compila um arquivo por função a partir de `src/matched/` do aletheia e percorre as
    chamadas a partir de `NitroMain`. O pokebw2 tem um arquivo por unidade de código. O próximo trabalho é gerar, a
    partir do manifesto, a lista de fontes e a tabela de overlays que o `boot.cmake`, o `overlays.cmake` e o
