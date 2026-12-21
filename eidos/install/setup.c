@@ -352,10 +352,10 @@ BwGame bw_setup_game_of_code(const char *gamecode)
     if (gamecode == NULL || strlen(gamecode) != 4) {
         return BW_GAME_UNKNOWN;
     }
-    if (memcmp(gamecode, "IRB", 3) == 0) {
+    if (memcmp(gamecode, BW_FAMILY_CODE_FIRST, 3) == 0) {
         return BW_GAME_BLACK;
     }
-    if (memcmp(gamecode, "IRA", 3) == 0) {
+    if (memcmp(gamecode, BW_FAMILY_CODE_SECOND, 3) == 0) {
         return BW_GAME_WHITE;
     }
     return BW_GAME_UNKNOWN;
@@ -475,7 +475,7 @@ int bw_setup_place_for(const char *gamecode, char *out, size_t n)
     }
     /* a new one: English Black's is <home>/extract unless another
      * cartridge has that folder */
-    if (strcmp(gamecode, "IRBO") == 0 && home_folder(-1, dir, sizeof(dir)) == 0) {
+    if (strcmp(gamecode, BW_FAMILY_HOME_FIRST) == 0 && home_folder(-1, dir, sizeof(dir)) == 0) {
         int kind = bw_path_kind_utf8(dir);
 
         if (kind == BW_PATH_NONE || (kind == BW_PATH_DIR && bw_dir_is_empty_utf8(dir) == 1)
@@ -778,7 +778,7 @@ int bw_setup_resolve(const BwSetupRequest *req, BwSetupResolved *out)
             /* (none to play: one whose data has to be made again, which
              * the check below words, and whose ROM may be remembered) */
             && game_folder((BwGame)req->game, 0, def, sizeof(def)) != 0) {
-            if (bw_setup_place_for(req->game == BW_GAME_WHITE ? "IRAO" : "IRBO", def, sizeof(def)) != 0) {
+            if (bw_setup_place_for(req->game == BW_GAME_WHITE ? BW_FAMILY_HOME_SECOND : BW_FAMILY_HOME_FIRST, def, sizeof(def)) != 0) {
                 def[0] = '\0';
             }
             bw_setup_split(def, out->extract_dir, sizeof(out->extract_dir),
@@ -960,7 +960,7 @@ int bw_setup_install_game(const char *rom, BwGame want,
             bw_setup_game_title(game), bw_setup_game_title(want));
         return -1;
     }
-    if (bw_setup_place_for(code[0] != '\0' ? code : "IRBO", dir, sizeof(dir)) != 0) {
+    if (bw_setup_place_for(code[0] != '\0' ? code : BW_FAMILY_HOME_FIRST, dir, sizeof(dir)) != 0) {
         say(msg, msg_len, "This platform has no default place for the game data; "
                           "pass --data-root.");
         return -1;

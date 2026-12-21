@@ -47,3 +47,35 @@ jobs:
           name: twilight-library-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+  bw2-port:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      POKEBW2_REV: 0d9be105b563c48dbff260a1e8d2e127f91ae35b
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test the ROM check of both game families
+        working-directory: eidos
+        run: |
+          out=../build/rom-family
+          mkdir -p "$out"
+          for family in bw bw2; do
+            flag=""
+            if [ "$family" = bw2 ]; then flag="-DEIDOS_FAMILY_BW2"; fi
+            cc -std=c99 -Wall -Wextra -Werror $flag -Iinstall -Isdk \
+              tests/test_rom_family.c install/ndsrom.c install/sha1.c install/fsutil.c install/blz.c \
+              -o "$out/test_rom_family_$family"
+            "$out/test_rom_family_$family" "$out"
+          done
+      - name: Test the pokebw2 layout reader
+        working-directory: eidos
+        run: python3 -I -m unittest discover -s tests -p test_bw2_manifest.py
+      - name: Read the pinned pokebw2 layout
+        run: |
+          git init -q build/pokebw2
+          git -C build/pokebw2 fetch -q --depth 1 https://github.com/fuddlesworth/pokebw2.git "$POKEBW2_REV"
+          git -C build/pokebw2 checkout -q FETCH_HEAD
+          for version in b2_us w2_us; do
+            python3 -I eidos/tools/bw2_manifest.py --root build/pokebw2 --version "$version" --summary
+          done

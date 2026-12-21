@@ -52,6 +52,7 @@
 #include <stddef.h>
 
 #include "types.h"
+#include "game_family.h"
 
 /* Bumped whenever the extracted tree changes shape, so a data root written
  * by an older installer is re-extracted.  2: overlays_dec/ and rom_sha1. */

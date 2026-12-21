@@ -256,6 +256,12 @@ static const struct {
     u32         size;
     const char *sha1;
 } KNOWN_DUMPS[] = {
+#if defined(EIDOS_FAMILY_BW2)
+    /* pokebw2 README: the USA/Europe NDSi Enhanced cartridges.  The size
+     * is not checked, so it is left 0 rather than guessed. */
+    { "IREO", 0u, BW_FAMILY_FIRST_SHA1 },
+    { "IRDO", 0u, "b5d7490be7b415b8f1e672a53e978a9cc667e56a" },
+#else
     { "IRBO", BW_BLACK_SIZE, BW_BLACK_SHA1 },
     /* the other cartridges the port lays out as English Black's
      * (sdk/langmap.h), aletheia docs/ROMS.md */
@@ -268,6 +274,7 @@ static const struct {
     { "IRAI", BW_BLACK_SIZE, "2e33164d26236dd499f75d1de3123d85e822d502" },
     { "IRBS", BW_BLACK_SIZE, "68b55b82f5a033f9e9666c232f429e31ed658e54" },
     { "IRAS", BW_BLACK_SIZE, "4cc963ca925409ff0f12f3c417d1cbe1094bf934" },
+#endif
 };
 
 static int is_known(const char *gamecode, const char *sha1_hex)
@@ -423,11 +430,11 @@ int bw_rom_identify(const char *rom_path, BwRomInfo *info,
         bw_sha1_hex(d, info->padded_sha1_hex);
     }
 
-    /* The game codes: IRB? is Black, IRA? is White (the last letter is the
-     * region). */
-    if (memcmp(info->gamecode, "IRB", 3) == 0) {
+    /* The game codes of the pair this build plays (game_family.h); the
+     * last letter is the region. */
+    if (memcmp(info->gamecode, BW_FAMILY_CODE_FIRST, 3) == 0) {
         info->game = BW_GAME_BLACK;
-    } else if (memcmp(info->gamecode, "IRA", 3) == 0) {
+    } else if (memcmp(info->gamecode, BW_FAMILY_CODE_SECOND, 3) == 0) {
         info->game = BW_GAME_WHITE;
     }
     info->verified = is_known(info->gamecode, info->sha1_hex)
@@ -453,8 +460,9 @@ static const char *region_name(char c)
 
 BwRomVerdict bw_rom_verdict(const BwRomInfo *info, char *msg, size_t msg_len)
 {
-    const char *title = info->game == BW_GAME_WHITE ? "White" : "Black";
-    const char *known = BW_BLACK_SHA1;
+    const char *title = info->game == BW_GAME_WHITE ? BW_FAMILY_NAME_SECOND
+                                                    : BW_FAMILY_NAME_FIRST;
+    const char *known = BW_FAMILY_FIRST_SHA1;
     size_t i;
 
     /* (the known good dump of this cartridge, for the last message) */
@@ -464,7 +472,7 @@ BwRomVerdict bw_rom_verdict(const BwRomInfo *info, char *msg, size_t msg_len)
         }
     }
     if (info->verified) {
-        const char *game = info->gamecode[2] == 'A' ? "Pokemon White" : "Pokemon Black";
+        const char *game = title;
         const char *lang = info->gamecode[3] == 'O' ? "" : region_name(info->gamecode[3]);
 
         say(msg, msg_len, info->trimmed
@@ -477,36 +485,42 @@ BwRomVerdict bw_rom_verdict(const BwRomInfo *info, char *msg, size_t msg_len)
         if (!info->header_crc_ok) {
             say(msg, msg_len, "This file is not a Nintendo DS cartridge image "
                 "(its header checksum does not match). Choose the .nds file "
-                "of your Pokemon Black or White dump.");
+                "of your " BW_FAMILY_NAME_EITHER " dump.");
             return BW_VERDICT_NOT_DS;
         }
-        say(msg, msg_len, "This is a DS game, but not Pokemon Black or White: its "
-            "title is \"%s\" and its game code %s. eidos needs Pokemon Black "
-            "or White (game codes IRB and IRA).", info->title, info->gamecode);
+        say(msg, msg_len, "This is a DS game, but not " BW_FAMILY_NAME_EITHER ": its "
+            "title is \"%s\" and its game code %s. eidos needs "
+            BW_FAMILY_NAME_EITHER " (game codes " BW_FAMILY_CODES_TEXT ").",
+            info->title, info->gamecode);
         return BW_VERDICT_OTHER_GAME;
     }
-    if (strchr("OFDIS", info->gamecode[3]) == NULL) {
-        say(msg, msg_len, "This is the %s release of Pokemon %s (game code %s). "
-            "eidos plays the English, French, German, Italian and Spanish "
-            "releases for now.", region_name(info->gamecode[3]),
-            info->game == BW_GAME_WHITE ? "White" : "Black", info->gamecode);
+    if (
+#if defined(EIDOS_FAMILY_BW2)
+        /* strchr finds the terminator: a NUL region letter is no region.
+         * (The Black/White build keeps upstream's behaviour.) */
+        info->gamecode[3] == '\0' ||
+#endif
+        strchr(BW_FAMILY_REGIONS, info->gamecode[3]) == NULL) {
+        say(msg, msg_len, "This is the %s release of %s (game code %s). "
+            "eidos plays " BW_FAMILY_REGIONS_TEXT " for now.",
+            region_name(info->gamecode[3]), title, info->gamecode);
         return BW_VERDICT_UNSUPPORTED;
     }
     if (!info->header_crc_ok) {
-        say(msg, msg_len, "This looks like Pokemon %s, but its header is "
+        say(msg, msg_len, "This looks like %s, but its header is "
             "damaged (the header checksum does not match). Dump the "
             "cartridge again.", title);
         return BW_VERDICT_DAMAGED;
     }
     if (info->trimmed) {
-        say(msg, msg_len, "This dump of Pokemon %s is shorter than the "
+        say(msg, msg_len, "This dump of %s is shorter than the "
             "cartridge (%u of %u bytes) and does not match the known good "
             "dump even when padded back, so more than padding is missing. "
             "Dump the cartridge again, without trimming.", title,
             (unsigned)info->rom_size, (unsigned)info->capacity);
         return BW_VERDICT_DAMAGED;
     }
-    say(msg, msg_len, "This is Pokemon %s, but not the known good dump "
+    say(msg, msg_len, "This is %s, but not the known good dump "
         "(SHA-1 %s, expected %s%s). It is patched (a ROM hack or a "
         "translation), another revision or damaged. eidos plays it, but "
         "some parts may not work.", title, info->sha1_hex, known,
