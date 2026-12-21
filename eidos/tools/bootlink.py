@@ -445,8 +445,10 @@ def used_link_constants(lcs, root):
             for fname in files:
                 if fname.endswith((".c", ".h")):
                     with open(os.path.join(dirpath, fname), encoding="latin-1") as fh:
+                        # comments name sections too ("before OV290_BSS_END")
+                        text = closure.strip_comments(fh.read())
                         seen.update(re.findall(r"\b[A-Z][A-Z0-9_]*_(?:START|END|SIZE|LO|HI)\b"
-                                               r"|\bSDK_\w+", fh.read()))
+                                               r"|\bSDK_\w+", text))
     return {k: v for k, v in lcs.items() if k in seen}
 
 
@@ -1454,7 +1456,10 @@ def generate(args):
         lcs = used_link_constants(getattr(idx, "link_constants", {}), closure.ROOT)
         for unit in units:
             if unit.rel is not None:
-                unit.consts |= set(lcs)
+                # not into a unit that defines the name itself (a macro or an
+                # object of its own): the header's #define would rename it
+                own = unit.scan.defined | unit.scan.macros if unit.scan else set()
+                unit.consts |= set(lcs) - own
         consts.update(lcs)
     for unit in units:
         for name, addr, kind, klass in refs_of(unit):
