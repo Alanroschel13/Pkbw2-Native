@@ -30,7 +30,9 @@
 #include "../dsmem.h"
 #include "../port.h"
 
-#define CARDI_COMMON 0x02150200u
+#ifndef EIDOS_CARD_COMMON_ADDRESS
+#define EIDOS_CARD_COMMON_ADDRESS 0x02150200u
+#endif
 
 #define CAPS_AVAILABLE       0x003Fu
 #define CAPS_READ            0x0040u
@@ -86,7 +88,7 @@ void CARDi_IdentifyBackupCore2(u32 type);
 
 static BwCardCommandArg *card_cmd(void)
 {
-    return *(BwCardCommandArg **)bw_ds_ptr(CARDI_COMMON);
+    return *(BwCardCommandArg **)bw_ds_ptr(EIDOS_CARD_COMMON_ADDRESS);
 }
 
 static int eeprom(BwCardBackupSpec *s, u32 size)

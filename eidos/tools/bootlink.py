@@ -864,7 +864,8 @@ def plan_game(args, idx, sources, seeds, unlisted, library, shims, shim_addrs, s
         with open(full, encoding="latin-1") as fh:
             text = fh.read()
         drop = []
-        for name, _hs, bo, be, is_asm in gamecut.functions(text):
+        for name, _hs, bo, be, is_asm in gamecut.functions(
+                text, without_bugfix=idx.include_dirs is not None):
             addr = defined_addr(idx, source, name)
             if port_defines(idx, name, addr, shims.defines, shim_addrs, lib_names):
                 drop.append(name)
@@ -891,7 +892,7 @@ def plan_game(args, idx, sources, seeds, unlisted, library, shims, shim_addrs, s
             # state, so the copy declares it extern (gamecut.extern_data).
             # Black's src/game units leave such objects to the image's
             # g_ names, so its plan never meets one.
-            for name in sorted(gamecut.data_definitions(text)):
+            for name in sorted(gamecut.data_definitions(text, without_bugfix=True)):
                 if name in shims.defines and name not in drop:
                     drop.append(name)
                     data_cut.append("%s %s" % (source, name))
@@ -1154,7 +1155,9 @@ def generate(args):
             with open(path, encoding="latin-1") as fh:
                 text = fh.read()
             drop = game_cuts.get(os.path.normcase(os.path.abspath(path)), set())
-            idx._scans[rel] = closure.SourceScan(gamecut.cut(text, drop, True)[0])
+            without_bugfix = idx.include_dirs is not None
+            cut_text, _ = gamecut.cut(text, drop, True, without_bugfix=without_bugfix)
+            idx._scans[rel] = closure.SourceScan(cut_text, without_bugfix=without_bugfix)
         units.append(Unit(path, rel, idx.scan(rel) if rel is not None
                           else scan_file(path)))
     for path in port:

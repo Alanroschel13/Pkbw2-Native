@@ -416,10 +416,10 @@ def included_declarations(path, include_dirs=()):
 class SourceScan:
     """What one matched source defines, declares, uses and calls."""
 
-    def __init__(self, text):
+    def __init__(self, text, *, without_bugfix=False):
         import gamecut
         text = gamecut.knr_to_ansi(text)     # old-style definitions, see gamecut
-        text = gamecut.host_branches(text)   # the host side of #ifdef __MWERKS__
+        text = gamecut.host_branches(text, without_bugfix=without_bugfix)
         self.symbols = self._parse_symbols(text)
         self.defined = set()       # functions and objects with a body here
         self.statics = set()       # file-local names (static)
@@ -837,8 +837,10 @@ class Index:
                 _SOURCESCANS = alcache.ParseCache("closure-sourcescan", [
                     os.path.abspath(__file__),
                     os.path.join(os.path.dirname(os.path.abspath(__file__)), "gamecut.py")])
+            without_bugfix = self.include_dirs is not None
             sc = self._scans[source] = _SOURCESCANS.get(
-                ("SourceScan",), text, lambda: SourceScan(text))
+                ("SourceScan", without_bugfix), text,
+                lambda: SourceScan(text, without_bugfix=without_bugfix))
         return sc
 
     def is_global_name(self, name):

@@ -256,8 +256,7 @@ armazenamento e nenhuma definição duplicada. Ainda faltam:
 
 ### A compilação das unidades do BW2
 
-O `cmake/bw2.cmake` agora compila as 546 unidades do boot no alvo `eidos_bw2_boot_game` (biblioteca de objetos, que
-nada linka ainda), como o `cmake/boot.cmake` faz para o Black: cópia do `dsaddr.py` com o corte do `gamecut.py`,
+O `cmake/bw2.cmake` compila as 546 unidades do boot na biblioteca de objetos `eidos_bw2_boot_game`, como o `cmake/boot.cmake` faz para o Black: cópia do `dsaddr.py` com o corte do `gamecut.py`,
 cabeçalho de link do `bootlink.py generate` e um wrapper por unidade.
 
 ```sh
@@ -285,6 +284,24 @@ O que precisou mudar para as unidades compilarem:
 
 Resultado: as 546 unidades compilam sem erro com o gcc do host (LP64) e com o clang do wasi-sdk (`wasm32`, `-c
 -O1`). O plano do BW2 não muda, e o corte do `gamecut.py` sai igual byte a byte nos 35088 arquivos `.c` do aletheia.
+
+### Link parcial do boot no Linux
+
+O alvo `eidos_bw2_boot_link` reúne os objetos de `eidos_bw2_boot_game`, as unidades de `port_sources.txt` e o
+`boot_link.c` gerado em um ELF relocável. Assim, definições duplicadas entre esses grupos falham no linker, e as
+referências ao restante da plataforma ficam disponíveis para análise. A leitura das fontes segue o ramo sem
+`BUGFIX` do build de BW2: ler ambos os ramos escondia definições após chaves alternativas e produzia stubs
+duplicados. A análise de BW1 mantém os mesmos ramos.
+
+```sh
+cmake --build build-bw2 --target eidos_bw2_boot_link
+nm -u build-bw2/bw2boot/boot_combined.o
+```
+
+O objeto ainda depende dos substitutos de assembly, da biblioteca do Eidos e dos overlays. Trata-se de uma
+verificação do link intermediário, sem ROM e sem execução. Na revisão fixada, a geração passou a registrar
+145 stubs abertos e 31 rotinas assembly pendentes. No link parcial x86-64, 209 símbolos externos
+permaneceram por resolver.
 
 ## Mapa das referências do Eidos
 
@@ -453,8 +470,7 @@ manifesto e o mapa nas revisões fixadas (do aletheia baixa só o `layout/functi
 
 ## Próximos passos
 
-1. **Build:** compilar as 60 fontes do port (`sdk/boot`, `stubs/game_*`) com o `gamespell.h` do BW2 e o
-   `boot_link.c`, e linkar o módulo. Para isso: as 251 funções `open`, os 31 asm pendentes, as tabelas de IRQ
+1. **Build:** adicionar os substitutos de assembly e a biblioteca do Eidos ao link parcial e linkar o módulo. Para isso: as 251 funções `open`, os 31 asm pendentes, as tabelas de IRQ
    duplicadas e o `armdata.py`, que ainda lê o `layout/` do aletheia. Depois vem o `ovlink.py` (overlays).
 2. **Extração:** testar `bw_rom_extract` numa ROM de Black 2. É um cartucho NDSi Enhanced: confirmar que a região
    TWL é ignorada e que a FAT/FNT da parte NTR é lida inteira.

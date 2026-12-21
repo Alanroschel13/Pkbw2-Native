@@ -1682,6 +1682,8 @@ def main(argv=None) -> int:
                          "another type)")
     ap.add_argument("--cut-asm", action="store_true",
                     help="src/game: cut every mwcc asm body from the copy")
+    ap.add_argument("--without-bugfix", action="store_true",
+                    help="scan cuts with BUGFIX undefined, as in the BW2 build")
     ap.add_argument("--check", action="store_true",
                     help="exit 1 if any input would be rewritten")
     a = ap.parse_args(argv)
@@ -1787,7 +1789,8 @@ def main(argv=None) -> int:
                         # the fourth: cut names whose prototypes stay (a
                         # patch that keeps the game's signature)
                         keep.update(n for n in (cols[3] if len(cols) > 3 else "").split(",") if n)
-        source, _cut = gamecut.cut(source, drop, a.cut_asm, a.cut_decls, keep)
+        source, _cut = gamecut.cut(
+            source, drop, a.cut_asm, a.cut_decls, keep, without_bugfix=a.without_bugfix)
         if renames:
             source = gamecut.rename_defs(source, renames)
         spath = os.path.abspath(src_path).replace("\\", "/")

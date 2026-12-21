@@ -72,7 +72,9 @@ jobs:
           done
       - name: Test the pokebw2 layout reader and the port map
         working-directory: eidos
-        run: python3 -I -m unittest discover -s tests -p 'test_bw2_*.py'
+        run: |
+          python3 -I -m unittest discover -s tests -p 'test_bw2_*.py'
+          python3 -I tests/test_closure.py
       - name: Read the pinned pokebw2 layout
         run: |
           git init -q build/pokebw2
@@ -121,13 +123,19 @@ jobs:
           done
           test "${units:-0}" -ge 500 && test "${cuts:-0}" -ge 150 \
             || { echo "unexpected Black 2 boot plan: units=$units cuts=$cuts"; exit 1; }
-      - name: Compile the Black 2 boot's pokebw2 units
+      - name: Compile and partially link the Black 2 boot
         working-directory: eidos
         run: |
           # The configure above wrote the generated headers (tools/bw2_headers.py)
           # and the target eidos_bw2_boot_game: every unit of the plan, cut and
           # wrapped with its link header, compiled with the host's gcc.
-          cmake --build ../build/bw2 --target eidos_bw2_boot_game -j "$(nproc)"
+          cmake --build ../build/bw2 --target eidos_bw2_boot_link -j "$(nproc)"
+          linked=../build/bw2/bw2boot/boot_combined.o
+          nm --defined-only "$linked" | awk '
+            $3 == "main" { game = 1 }
+            $3 == "bw_boot_link_init" { support = 1 }
+            END { exit !(game && support) }
+          '
           n=$(find ../build/bw2/CMakeFiles/eidos_bw2_boot_game.dir -name '*.o' | wc -l)
           echo "objects: $n"
           test "$n" -ge 500 || { echo "too few Black 2 objects: $n"; exit 1; }

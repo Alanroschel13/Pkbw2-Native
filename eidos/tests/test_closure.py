@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "tools"))
 
 import bootlink  # noqa: E402
 import closure  # noqa: E402
+import gamecut  # noqa: E402
 
 FAILS = []
 
@@ -30,6 +31,27 @@ def refs(text, universe=lambda n: n.startswith(("func_", "sub_", "OS_"))):
 
 
 def main():
+    bugfix_branches = """
+void first(int n) {
+#ifdef BUGFIX
+    if (n > 1) {
+        fixed_branch();
+#else
+    if (n > 0) {
+        original_branch();
+#endif
+    }
+}
+void following(void) {}
+"""
+    scan = closure.SourceScan(bugfix_branches, without_bugfix=True)
+    check("BW2 sees definitions after a BUGFIX branch", scan.defined, {"first", "following"})
+    check("BW2 reads only the compiled branch", scan.called - {"if"}, {"original_branch"})
+    cut, names = gamecut.cut(bugfix_branches, {"following"}, False, without_bugfix=True)
+    check("BW2 finds cuts after the conditional definition", names, ["following"])
+    check("BW2 preserves branches in the compiler copy",
+          "#ifdef BUGFIX" in cut and "void following(void);" in cut, True)
+
     # extern with an attribute, a struct body, several declarators, a
     # function pointer object, a prototype without extern.
     text = """

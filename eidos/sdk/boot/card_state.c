@@ -1,7 +1,11 @@
 /* The native card library's thread, queues and callbacks grow with host
  * pointers. Keep its state outside the adjacent DS command/cache buffers. */
 #if EIDOS_NATIVE_CARD_STATE
+#ifdef EIDOS_FAMILY_BW2
+#include "nitro/card.h"
+#else
 #include "card_common.h"
+#endif
 CARDiCommon cardi_common;
 #else
 /* The legacy matched tree declares the DS layout locally in each unit.
@@ -10,6 +14,10 @@ union BwLegacyCardState {
     void *alignment;
     unsigned char bytes[0x520];
 } cardi_common;
+#endif
+
+#ifndef EIDOS_CARD_COMMON_ADDRESS
+#define EIDOS_CARD_COMMON_ADDRESS 0x02150200u
 #endif
 
 extern void bw_ds_register(unsigned int address, void *host,
@@ -21,5 +29,5 @@ void bw_boot_card_state_reset(void)
     unsigned int i;
     for (i = 0; i < sizeof(cardi_common); ++i)
         bytes[i] = 0;
-    bw_ds_register(0x02150200u, &cardi_common, 0x520u, "cardi_common");
+    bw_ds_register(EIDOS_CARD_COMMON_ADDRESS, &cardi_common, 0x520u, "cardi_common");
 }
