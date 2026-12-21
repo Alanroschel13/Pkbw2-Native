@@ -416,6 +416,42 @@ O que ainda está indefinido no `boot_combined.o` é a libc, que o link final re
 Também falta a tabela de overlays do Eidos (`bw_overlay_table_generated`), que hoje sai do layout do aletheia. Tudo
 isso fica para o passo dos overlays.
 
+### Os overlays: o índice do pokebw2 no `ovlink.py`
+
+O `ovlink.py` liga os overlays e lia só o aletheia (`layout/layout.json`, `symbols_sdk.txt` e as listagens asm). A
+classe `Pokebw2` lê a mesma informação do `config/<versão>/arm9` do pokebw2. O `Link` a escolhe quando a raiz tem
+`config/` e não tem `layout/`.
+
+- A janela de cada overlay vem das seções do `delinks.txt`. O `.ctor` não conta o zero final, então
+  `static_init_count` soma 1, como no aletheia.
+- Funções e dados vêm do `symbols.txt` e as unidades vêm do `tools/bw2_gametree.py`.
+- As palavras de ponteiro vêm do `relocs.txt` (`kind:load`). As que caem nas seções de uma unidade C ficam de fora,
+  porque a tabela compilada já é dado do host. Só ficam as dos `.s` e as de seções sem unidade.
+- Os veneers de interworking do mwldarm (`func_[ovNNN_]XXXXXXXX`) são reconhecidos e resolvidos para o alvo da
+  palavra de carga. Os ARM têm 12 bytes (`ldr ip`/`bx ip`) ou 8 bytes (`ldr pc, [pc, #-4]`), e os Thumb, 2 bytes. Nenhum C os define, e eles não viram stub.
+- As funções `static` que a unidade define contam como definidas. O pokebw2 deixa quase tudo local ao arquivo.
+- O scan descarta o ramo `#ifdef BUGFIX`, como o boot faz. Sem isso, um `for (...) {` em cada ramo desalinha as chaves
+  (`view_upper_screen.c`), e o resto do arquivo some do scan.
+- Os includes vêm de `include/` e `lib/*/include` (`closure.pokebw2_include_dirs`).
+- Os patches e stand-ins de `stubs/ov/` e `sdk/asm/ov/` são do Black, numerados pelos overlays do Black. No BW2
+  ficam desligados, a menos que se passe um diretório próprio.
+
+`--summary` em todos os overlays de `b2_us` (cerca de 100 s sem cache do scan):
+
+| Medida | Valor |
+|---|---|
+| Overlays com código | 261 (os outros 83 do config não têm função; somam 2656 bytes) |
+| Unidades | 1214 |
+| Funções definidas (exportadas) | 13876 |
+| Funções `static` | 18911 |
+| Stubs | 148 |
+| Declarações implícitas fora dos headers | 1 (`NNS_G3dGlbFlush`) |
+| Unidades excluídas (corpo asm do mwcc) | 11 |
+
+As unidades excluídas são as do DSProt (`lib/dsprot`: 5 no ov165 e as 5 `*_multi.c` no ov337) e o `crypt.c` da DWC
+(ov189). As funções delas são quase todos os stubs (ov189 69, ov337 41, ov165 34). Uma `static` citada de fora da unidade
+seguiria por um stub e aparece no resumo. Hoje a contagem é 0. A saída do BW1 continua idêntica byte a byte.
+
 ## Mapa das referências do Eidos
 
 O Eidos cita funções do Black em três lugares: os arquivos do aletheia listados no `cmake/`, os `stubs/reimpl_<endereço>.c`

@@ -185,9 +185,36 @@ jobs:
           # linker_symbols.toml and the delinks): link constants, not externs.
           grep -E '^link constants: ([89]|[1-9][0-9]+) ' ../build/bw2/bw2gen/boot_link_report.txt \
             || { echo "the link constants are missing"; exit 1; }
-          if nm -u "$linked" | grep -qE ' U (SDK_[A-Z_]+|ITCM_BSS_END|OV290_BSS_END|ARM9_CTOR_START)$'; then
+          if nm -u "$linked" | grep -qE ' U (SDK_[A-Z_]+|ITCM_BSS_END|OV290_BSS_END|ARM9_CTOR_START|LTD_AUTOLOAD_[0-9]+_[A-Z]+_(START|END))$'; then
             echo "a link constant is left undefined"; exit 1
           fi
           n=$(find ../build/bw2/CMakeFiles/eidos_bw2_boot_game.dir -name '*.o' | wc -l)
           echo "objects: $n"
           test "$n" -ge 500 || { echo "too few Black 2 objects: $n"; exit 1; }
+      - name: Plan the Black 2 overlays (ovlink on the pokebw2 index)
+        working-directory: eidos
+        run: |
+          # tools/ovlink.py reads pokebw2's config (docs/port-bw2.md, "Os overlays: o índice do pokebw2"):
+          # every C unit of every overlay, its statics defined, the linker's veneers resolved.
+          EIDOS_SOURCE_TREE=game EIDOS_BW2_VERSION=b2_us python3 -I tools/ovlink.py \
+            --aletheia-root ../build/pokebw2 --overlays ALL --out-dir ../build/bw2ovl --summary \
+            > ../build/bw2ovl_summary.txt
+          head -1 ../build/bw2ovl_summary.txt
+          python3 - ../build/bw2ovl/ovl_report.txt <<'PY'
+          import re, sys
+          text = open(sys.argv[1]).read()
+          m = re.search(r"(\d+) overlays, (\d+) translation units", text)
+          ovs, units = int(m.group(1)), int(m.group(2))
+          # one row per overlay; the totals are summed over every row
+          rows = re.findall(r"^ov\d{3}  0x.*$", text, re.M)
+          total = lambda key: sum(int(x) for r in rows for x in re.findall(key + r" (\d+)", r))
+          defined, stubs, excluded = total("defined"), total("stubs"), total("excluded")
+          print("overlays %d rows %d units %d defined %d stubs %d excluded %d"
+                % (ovs, len(rows), units, defined, stubs, excluded))
+          assert len(rows) == ovs, "a row per overlay: %d rows for %d overlays" % (len(rows), ovs)
+          assert ovs >= 250 and units >= 1200, "too few overlays or units"
+          assert defined >= 13000, "too few defined functions"
+          # the excluded asm units (DSProt, DWC crypt) leave their functions as stubs
+          assert stubs <= 200, "too many stubs: %d" % stubs
+          assert excluded <= 11, "too many excluded units: %d" % excluded
+          PY

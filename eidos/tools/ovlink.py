@@ -413,8 +413,15 @@ def include_signature(path, text):
 def scan(path, text):
     """The Scan of a file, kept between runs while its text, its headers and
     this tool are the same."""
-    return _SCANS.get(("ovlink.Scan", path, include_signature(path, text)), text,
-                      lambda: Scan(path, text))
+    return _SCANS.get(("ovlink.Scan", SCAN_WITHOUT_BUGFIX, path, include_signature(path, text)),
+                      text, lambda: Scan(path, text))
+
+
+# pokebw2 builds without BUGFIX: its units give one `for (...) {` per branch
+# (view_upper_screen.c's BattleViewUpperScreen_InitGauges), and a reader that
+# keeps both miscounts the braces (gamecut.host_branches).  Link sets it for a
+# pokebw2 index.
+SCAN_WITHOUT_BUGFIX = False
 
 
 class Scan:
@@ -423,7 +430,8 @@ class Scan:
     def __init__(self, path, text):
         import gamecut
         text = gamecut.knr_to_ansi(text)     # old-style definitions, see gamecut
-        text = gamecut.host_branches(text)   # the host side of #ifdef __MWERKS__
+        # the host side of #ifdef __MWERKS__ (and of #ifdef BUGFIX for pokebw2)
+        text = gamecut.host_branches(text, without_bugfix=SCAN_WITHOUT_BUGFIX)
         self.path = path
         self.symbols = {}          # name -> (addr, kind)
         self.defined = set()       # functions and objects with a body or storage here
@@ -1334,6 +1342,8 @@ class Overlay:
 
 
 class Aletheia:
+    CONFIG_INDEX = False        # aletheia: layout.json and the asm listing
+
     def __init__(self, root):
         self.root = root
         with open(os.path.join(root, "layout", "layout.json"), encoding="utf-8") as fh:
@@ -1520,6 +1530,167 @@ class Aletheia:
         return out
 
 
+class Pokebw2(Aletheia):
+    """The Aletheia index, read from a pokebw2 checkout (Black 2,
+    docs/port-bw2.md): the overlays' windows from each module's delinks.txt,
+    the symbols from its symbols.txt, the pointer words from its relocs.txt,
+    and the units from tools/bw2_gametree.py.  pokebw2 has no asm listing:
+    every unit is C, and the listing's two answers (the image's pointer
+    words, the overlay's functions) come from the config instead."""
+
+    CONFIG_INDEX = True         # pokebw2: config/<version>/arm9
+
+    def __init__(self, root, version=None):
+        import bw2_manifest
+        from pathlib import Path
+        self.root = root
+        self.version = version or os.environ.get("EIDOS_BW2_VERSION", "b2_us")
+        manifest = bw2_manifest.build_manifest(Path(root), self.version)
+        self._manifest = manifest
+        self.overlays = {}
+        self.sdk_by_name = {}       # name -> [(addr, region)]
+        self.sdk_at = {}            # (region, addr) -> name
+        self._funcs = {}            # overlay id -> {addr: name}
+        self._thumb = {}            # overlay id -> {addr}
+        self._name_at = {}          # addr -> first symbol named there
+        self._c_ranges = {}         # overlay id -> [(start, end)] of its C units
+        for mod in manifest["modules"]:
+            region = "ov%03d" % mod["id"] if mod["kind"] == "overlay" else "arm9"
+            # By name: every symbol (a name the C uses resolves to it); by
+            # address: the functions only, which the link reads as the
+            # window's known code.
+            for sym in mod["functions"] + mod["data_symbols"]:
+                self.sdk_by_name.setdefault(sym["name"], []).append((sym["addr"], region))
+                self._name_at.setdefault(sym["addr"], sym["name"])
+            for sym in mod["functions"]:
+                self.sdk_at.setdefault((region, sym["addr"]), sym["name"])
+            if mod["kind"] != "overlay":
+                continue
+            oid = mod["id"]
+            self.overlays[oid] = Overlay(self._overlay_row(oid, mod["sections"]))
+            self._funcs[oid] = {f["addr"]: f["name"] for f in mod["functions"]}
+            self._thumb[oid] = {f["addr"] for f in mod["functions"] if f.get("mode") == "thumb"}
+            # The C units' sections: their pointer words are the C's own
+            # initialisers, compiled as host data, so the image's copy needs
+            # no relocation (and a static they name needs no stub).
+            self._c_ranges[oid] = sorted(
+                (r["start"], r["end"]) for u in mod["units"] if u["path"].endswith(".c")
+                for r in u["sections"].values())
+        self.ov_sources = {}
+        self.ov_names = {}
+        self.src_names = {}
+        self.arm9_at = {}
+        self.arm9_src = {}
+        self._read_game()
+
+    @staticmethod
+    def _overlay_row(oid, sections):
+        """layout.json's overlay row from the module's sections: the file is
+        every section but .bss; .ctor lists the static initialisers without
+        the zero word that ends the table (dsd), which static_init_count
+        counts, as aletheia's does."""
+        loaded = [v for k, v in sections.items() if k != ".bss"]
+        lo = min(v["start"] for v in loaded)
+        hi = max(v["end"] for v in loaded)
+        bss = sections.get(".bss", {"start": hi, "end": hi})
+        ctor = sections.get(".ctor", {"start": hi, "end": hi})
+        return {"id": oid, "ram_start": lo, "code_size": hi - lo,
+                "bss_start": bss["start"], "bss_end": bss["end"],
+                "bss_size": bss["end"] - bss["start"],
+                "static_init_count": (ctor["end"] - ctor["start"]) // 4 + 1}
+
+    def _read_game(self):
+        import bw2_gametree
+        from pathlib import Path
+        for e in bw2_gametree.entries(Path(self.root), self.version):
+            placed = [(n, a) for n, a in zip(e["functions"], e["addresses"]) if a is not None]
+            self._record(e["region"], e["source"], placed)
+
+    def _relocs(self, oid):
+        """{from: to} of the module's pointer words (kind:load); oid None is
+        the ARM9 main module."""
+        mod = ("ov%03d" % oid) if oid is not None else None
+        path = os.path.join(self.root, "config", self.version, "arm9",
+                            *(("overlays", mod) if mod else ()), "relocs.txt")
+        out = {}
+        if os.path.exists(path):
+            with open(path, encoding="utf-8") as fh:
+                for line in fh:
+                    m = re.match(r"from:(0x[0-9A-Fa-f]+)\s+kind:load\s+to:(0x[0-9A-Fa-f]+)", line)
+                    if m:
+                        out[int(m.group(1), 16)] = int(m.group(2), 16)
+        return out
+
+    def veneers(self):
+        """{veneer address: target} of the linker's interworking veneers.
+        mwldarm names them func_[ovNNN_]XXXXXXXX: an ARM one is
+        `ldr ip, [pc]; bx ip` and the target word (12 bytes, the word a
+        kind:load reloc) or `ldr pc, [pc, #-4]` and the word (8 bytes), a
+        Thumb one `bx pc; nop` (2 bytes) falling into the ARM one 4 bytes on.  No C defines them: a call names the target."""
+        out = {}
+        for mod in self._manifest["modules"]:
+            if mod["kind"] not in ("overlay", "main"):
+                continue
+            relocs = self._relocs(mod["id"] if mod["kind"] == "overlay" else None)
+            arm = {}
+            for f in mod["functions"]:
+                if not re.match(r"^func_(ov\d+_)?[0-9a-fA-F]{8}$", f["name"]):
+                    continue
+                if f.get("mode") == "arm" and f.get("size") == 12 and f["addr"] + 8 in relocs:
+                    arm[f["addr"]] = relocs[f["addr"] + 8]
+                elif f.get("mode") == "arm" and f.get("size") == 8 and f["addr"] + 4 in relocs:
+                    # `ldr pc, [pc, #-4]` and the target word (a far call
+                    # into the ITCM or an autoload, ov257)
+                    arm[f["addr"]] = relocs[f["addr"] + 4]
+            out.update(arm)
+            for f in mod["functions"]:
+                if (f.get("mode") == "thumb" and f.get("size") == 2 and
+                        re.match(r"^func_(ov\d+_)?[0-9a-fA-F]{8}$", f["name"]) and
+                        f["addr"] + 4 in arm):
+                    out[f["addr"]] = arm[f["addr"] + 4]
+        return out
+
+    def _image_relocs(self, oid):
+        """The pointer words outside the overlay's C units (an asm unit's,
+        or a section no unit claims)."""
+        import bisect
+        rngs = self._c_ranges.get(oid, [])
+        starts = [r[0] for r in rngs]
+        out = {}
+        for loc, tgt in self._relocs(oid).items():
+            k = bisect.bisect_right(starts, loc) - 1
+            if k >= 0 and rngs[k][0] <= loc < rngs[k][1]:
+                continue
+            out[loc] = tgt
+        return out
+
+    def listing(self, oid):
+        ann = {}
+        for loc, tgt in self._image_relocs(oid).items():
+            ann[loc] = (self._name_at.get(tgt & ~1, "func_%08X" % (tgt & ~1)), tgt)
+        return ann, dict(self._funcs.get(oid, {}))
+
+    def thumb_funcs(self, oid):
+        return set(self._thumb.get(oid, ()))
+
+    def data_object_relocs(self, oid):
+        return self._image_relocs(oid)
+
+
+def index_class(root):
+    """Pokebw2 for a pokebw2 checkout (config/, no layout/), else Aletheia."""
+    if os.path.isdir(os.path.join(root, "config")) and \
+            not os.path.isdir(os.path.join(root, "layout")):
+        return Pokebw2
+    return Aletheia
+
+
+def summary_lines(rep):
+    """--summary: the report's header lines and its one row per overlay."""
+    rows = [k for k, line in enumerate(rep) if re.match(r"^ov\d{3}  0x", line)]
+    return rep[:(rows[-1] + 1) if rows else 1]
+
+
 # ---------------------------------------------------------------------------
 # The link
 # ---------------------------------------------------------------------------
@@ -1564,6 +1735,8 @@ class OvState:
         self.known = set()         # function addresses known in the window
         self.renames = {}          # spelling -> ovNNN_ name
         self.stubs = {}            # addr -> canonical name (func_XXXXXXXX)
+        self.static_at = {}        # addr -> static function a unit defines (pokebw2)
+        self.static_refs = set()   # static_at addresses something outside the unit names
         self.data = {}             # name -> dict
         self.objects = {}          # name -> dict (host objects, conflicts)
         self.relocs = []           # {where, target, kind, ...}
@@ -1585,7 +1758,25 @@ class Link:
     def __init__(self, args):
         self.args = args
         self.root = os.path.abspath(args.aletheia_root)
-        self.al = Aletheia(self.root)
+        # a pokebw2 checkout (Black 2) has config/, aletheia has layout/
+        self.al = index_class(self.root)(self.root)
+        global SCAN_WITHOUT_BUGFIX
+        SCAN_WITHOUT_BUGFIX = self.al.CONFIG_INDEX
+        INCLUDE_DIRS[:] = []
+        if self.al.CONFIG_INDEX:
+            # pokebw2 keeps its headers under include/ and lib/*/include.
+            dirs = closure.pokebw2_include_dirs(self.root)
+            if dirs is None:
+                raise SystemExit("ovlink.py: %s has config/ but is not a pokebw2 checkout "
+                                 "closure.py reads (config/b2_us/arm9/config.yaml)" % self.root)
+            INCLUDE_DIRS[:] = dirs
+            # The port's overlay C (stubs/ov/, sdk/asm/ov/) is Black's, by
+            # Black's overlay numbers: none of it applies to Black 2 unless
+            # the caller names a directory of its own.
+            if args.port_ov_dir == DEFAULT_PORT_OV_DIR:
+                args.port_ov_dir = None
+            if args.asm_dir == DEFAULT_ASM_DIR:
+                args.asm_dir = None
         self.notes = []
         self.event_notes = []      # declared rows whose event cannot fire
         self.ids = self._parse_ids(args.overlays)
@@ -1726,6 +1917,8 @@ class Link:
         # an overlay calling the veneer reaches what the link defines at the
         # target, through a forwarder (veneer_target, write_dispatch).
         self.veneers = dict(closure.listing_veneers(self.root))
+        if self.al.CONFIG_INDEX:
+            self.veneers.update(self.al.veneers())
         # A data word or a code pointer at a veneer's address names the
         # target too (a call goes through the forwarder instead).
         for v, t in self.veneers.items():
@@ -2090,6 +2283,14 @@ class Link:
                 if owner[n] is not u:
                     u.private[n] = "%s__%s" % (self.own(st, n), flat_name(os.path.basename(u.rel)))
         st.defs = owner
+        if self.al.CONFIG_INDEX:
+            # pokebw2 keeps most functions file-local: the unit's static
+            # definition is the function, not a stub (Pokebw2).
+            for u in st.units:
+                sc = u.scan
+                for n, a in self.al.src_names.get(u.rel, []):
+                    if n in sc.func_defs and n in sc.statics and ov.owns(a):
+                        st.static_at.setdefault(a & ~1, n)
         for u in st.units:
             sc = u.scan
             for n, a in self.al.src_names.get(u.rel, []):
@@ -2166,6 +2367,11 @@ class Link:
         n = st.at.get(addr)
         if n is not None:
             return self.own(st, n)
+        if addr in st.static_at:
+            # A static the overlay's C defines, named from outside its unit
+            # (a pointer word of the image, a trampoline): the stub stands in
+            # until the unit exports it.
+            st.static_refs.add(addr)
         return self.stub_name(st, addr)
 
     def _game_calls(self, sc, implicit):
@@ -2409,7 +2615,7 @@ class Link:
         the one that keeps its own."""
         for u in st.units:
             u.inc_decls = closure.included_declarations(
-                u.path, (os.path.join(closure.EIDOS_ROOT, "sdk"),))
+                u.path, (os.path.join(closure.EIDOS_ROOT, "sdk"),) + tuple(INCLUDE_DIRS))
             scope = set(u.scan.prototyped) | u.inc_decls
             groups = {}
             for n in sorted(scope):
@@ -2786,7 +2992,8 @@ class Link:
                     self.own_code(self.state[w], addr)
         for st in self.state.values():
             for a in sorted(st.known):
-                if st.ov.owns(a) and a not in st.at:
+                if (st.ov.owns(a) and a not in st.at and (a & ~1) not in st.static_at
+                        and not (self.al.CONFIG_INDEX and (a & ~1) in self.veneers)):
                     self.stub_name(st, a & ~1)
 
     # -- trampolines ---------------------------------------------------------
@@ -3657,15 +3864,19 @@ def write_report(link, path):
         rk = {}
         for x in st.relocs:
             rk[x["kind"]] = rk.get(x["kind"], 0) + 1
+        # pokebw2's file-local functions, on the overlay's own row (the
+        # summary prints one row per overlay)
+        statics = ("  statics %d  named from outside their unit %d"
+                   % (len(st.static_at), len(st.static_refs))) if st.static_at else ""
         p("%s  0x%08X..0x%08X  units %d  excluded %d  defined %d  stubs %d  data %s  "
           "relocs %s  code literals %d  implicit decls %d  private copies %d  "
-          "own names %d  slots %d" % (
+          "own names %d  slots %d%s" % (
               st.ov.tag, st.ov.lo, st.ov.hi, len(st.units), len(st.excluded), len(st.at),
               len(st.stubs), " ".join("%s=%d" % kv for kv in sorted(kinds.items())) or "0",
               " ".join("%s=%d" % kv for kv in sorted(rk.items())) or "0",
               len(st.code_literals), sum(len(u.protos) for u in st.units),
               sum(len(u.private) for u in st.units),
-              sum(len(u.shares) for u in st.units), len(st.mod_slots)))
+              sum(len(u.shares) for u in st.units), len(st.mod_slots), statics))
     for oid in link.ids:
         st = link.state[oid]
         for rel, why in st.excluded:
@@ -3716,6 +3927,10 @@ def write_report(link, path):
     return r
 
 
+DEFAULT_ASM_DIR = os.path.join(EIDOS_ROOT, "sdk", "asm", "ov")
+DEFAULT_PORT_OV_DIR = os.path.join(EIDOS_ROOT, "stubs", "ov")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--aletheia-root", required=True)
@@ -3728,9 +3943,9 @@ def main(argv=None):
     ap.add_argument("--out-dir", required=True)
     ap.add_argument("--set-name", default="build")
     ap.add_argument("--arm9-stubs", action="store_true")
-    ap.add_argument("--asm-dir", default=os.path.join(EIDOS_ROOT, "sdk", "asm", "ov"),
+    ap.add_argument("--asm-dir", default=DEFAULT_ASM_DIR,
                     help="portable C for asm-bodied overlay files, by file name")
-    ap.add_argument("--port-ov-dir", default=os.path.join(EIDOS_ROOT, "stubs", "ov"),
+    ap.add_argument("--port-ov-dir", default=DEFAULT_PORT_OV_DIR,
                     help="port stand-ins for unmatched overlay functions, "
                          "ovNNN_<name>.c")
     ap.add_argument("--summary", action="store_true")
@@ -3824,7 +4039,7 @@ def main(argv=None):
     for line in link.event_notes:
         print("ovlink.py: %s" % line, file=sys.stderr)
     if args.summary:
-        print("\n".join(rep[:1 + len(link.ids)]))
+        print("\n".join(summary_lines(rep)))
     return 0
 
 

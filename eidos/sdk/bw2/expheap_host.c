@@ -41,8 +41,12 @@ u32 NNS_FndResizeForMBlockExpHeap(void *heap, void *memBlock, u32 size)
  * NNS_FndSetGroupIDForExpHeap).  A host block keeps none, so every block is
  * group 0.  The one reader, the DWC wrapper's free
  * (device_dwc_wrapper_common.c), picks which heap to hand the block back
- * to by it; on host blocks both heaps' free is bw_block_free, so the
- * answer changes nothing.
+ * to by it: a sub-heap block (group 0xEA) goes back to the main heap,
+ * which on host blocks frees it the same way (bw_block_free), but the
+ * wrapper's subCount is not decremented.  Only the wireless side
+ * allocates from that sub-heap, and Black 2 builds it off
+ * (sdk/bw2/link_off.c); storing the group in the block guard is the fix
+ * once wireless comes back.
  */
 u16 NNS_FndGetGroupIDForMBlockExpHeap(const void *memBlock)
 {

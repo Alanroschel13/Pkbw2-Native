@@ -105,7 +105,7 @@ class BuildOnPokebw2Test(unittest.TestCase):
         self.assertEqual({k: v for k, v in lcs.items() if k.startswith("SDK_")},
                          {"SDK_IRQ_STACKSIZE": 0x800, "SDK_SYS_STACKSIZE": 0x1800,
                           "SDK_AUTOLOAD_DTCM_START": 0x02FE0000})
-        self.assertTrue(all(re.match(r"(ARM9|ITCM|DTCM|LTD_AUTOLOAD_\d+|OV\d+|[A-Z0-9_]+)_[A-Z]+_(START|END)$", k)
+        self.assertTrue(all(re.match(r"(ARM9|ITCM|DTCM|LTD_AUTOLOAD_\d+|OV\d+)_[A-Z]+_(START|END)$", k)
                             for k in lcs if not k.startswith("SDK_")))
         refs = {name: (klass, detail) for name, klass, detail in self.idx.refs("src/a.c")}
         self.assertEqual(refs["SDK_IRQ_STACKSIZE"], ("const", "0x00000800"))
@@ -492,6 +492,96 @@ class ShimSpellingsTest(unittest.TestCase):
             self.assertNotIn("sub_02086788", spelled.defines)
             plain = bootlink.Shims(Idx(), [str(src)])
             self.assertIn("sub_02086788", plain.defines)
+
+
+class OvlinkPokebw2Test(unittest.TestCase):
+    """tools/ovlink.py's Pokebw2 index: the overlay row from the module's
+    sections, the linker's veneers from symbols and relocs, the image's
+    pointer words outside the C units, and the scan without BUGFIX."""
+
+    def setUp(self):
+        import ovlink
+        self.ovlink = ovlink
+
+    def test_overlay_row(self):
+        row = self.ovlink.Pokebw2._overlay_row(7, {
+            ".text": {"start": 0x100, "end": 0x180},
+            ".ctor": {"start": 0x180, "end": 0x188},
+            ".data": {"start": 0x188, "end": 0x1a0},
+            ".bss": {"start": 0x1a0, "end": 0x1c0}})
+        self.assertEqual((row["ram_start"], row["code_size"]), (0x100, 0xa0))
+        self.assertEqual((row["bss_start"], row["bss_size"]), (0x1a0, 0x20))
+        # two initialisers and the zero word dsd leaves out of .ctor
+        self.assertEqual(row["static_init_count"], 3)
+
+    def _index(self, root, functions, relocs, units=()):
+        al = object.__new__(self.ovlink.Pokebw2)
+        al.root, al.version = str(root), "b2_us"
+        al._manifest = {"modules": [{"kind": "overlay", "id": 5, "functions": functions,
+                                     "units": list(units)}]}
+        al._c_ranges = {5: sorted((r["start"], r["end"]) for u in units
+                                  if u["path"].endswith(".c") for r in u["sections"].values())}
+        d = root / "config" / "b2_us" / "arm9" / "overlays" / "ov005"
+        d.mkdir(parents=True)
+        (d / "relocs.txt").write_text("".join(
+            "from:0x%08x kind:load to:0x%08x module:overlay(5)\n" % kv for kv in relocs)
+            + "from:0x00000010 kind:thumb_call to:0x00000070 module:overlay(5)\n",
+            encoding="utf-8")
+        return al
+
+    def test_veneers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            al = self._index(Path(tmp), [
+                {"name": "func_ov005_00000070", "addr": 0x70, "mode": "thumb", "size": 2},
+                {"name": "func_ov005_00000074", "addr": 0x74, "mode": "arm", "size": 12},
+                # a named function of the same shape is the C's, not a veneer
+                {"name": "Real_Function", "addr": 0x80, "mode": "arm", "size": 12},
+            ], [(0x7c, 0x021BC71D), (0x88, 0x02000001)])
+            self.assertEqual(al.veneers(), {0x74: 0x021BC71D, 0x70: 0x021BC71D})
+
+    def test_short_arm_veneer(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            al = self._index(Path(tmp), [
+                {"name": "func_ov005_00000068", "addr": 0x68, "mode": "arm", "size": 8},
+            ], [(0x6c, 0x02700938)])
+            self.assertEqual(al.veneers(), {0x68: 0x02700938})
+
+    def test_index_class(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "config").mkdir()
+            self.assertIs(self.ovlink.index_class(str(root)), self.ovlink.Pokebw2)
+            (root / "layout").mkdir()
+            self.assertIs(self.ovlink.index_class(str(root)), self.ovlink.Aletheia)
+
+    def test_summary_keeps_every_overlay_row(self):
+        rep = ["ovlink: 3 overlays", "ovlink: header two",
+               "ov001  0x00000000..0x00000010  units 1  statics 2  named from outside their unit 0",
+               "ov002  0x00000010..0x00000020  units 1",
+               "ov003  0x00000020..0x00000030  units 1",
+               "  ov001 excluded x.c: mwcc asm body"]
+        self.assertEqual(self.ovlink.summary_lines(rep), rep[:5])
+
+    def test_image_relocs_skip_the_c_units(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            al = self._index(Path(tmp), [], [(0x104, 0x200), (0x204, 0x300)], units=[
+                {"path": "src/a.c", "sections": {".data": {"start": 0x100, "end": 0x110}}},
+                {"path": "asm/b.s", "sections": {".data": {"start": 0x200, "end": 0x210}}}])
+            # the C's table is compiled host data; the asm unit's word stays
+            self.assertEqual(al._image_relocs(5), {0x204: 0x300})
+
+    def test_scan_without_bugfix(self):
+        text = ("static void A(int *p) {\n    int i;\n#ifdef BUGFIX\n"
+                "    for (i = 0; i < 4; i++) {\n#else\n    for (i = 0; i <= 4; i++) {\n"
+                "#endif\n        p[i] = 0;\n    }\n}\n\nstatic void B(void) {\n}\n")
+        old = self.ovlink.SCAN_WITHOUT_BUGFIX
+        try:
+            self.ovlink.SCAN_WITHOUT_BUGFIX = True
+            sc = self.ovlink.Scan("x.c", text)
+        finally:
+            self.ovlink.SCAN_WITHOUT_BUGFIX = old
+        self.assertEqual({"A", "B"} & sc.func_defs, {"A", "B"})
+        self.assertEqual(sc.statics & {"A", "B"}, {"A", "B"})
 
 
 if __name__ == "__main__":
