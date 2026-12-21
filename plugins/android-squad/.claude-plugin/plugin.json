@@ -1,0 +1,7 @@
+{
+  "name": "android-squad",
+  "version": "0.1.0",
+  "description": "Orquestrador de engenharia Android: ativa só os especialistas necessários, audita o resultado e entrega um relatório YAML compacto com diffs mínimos.",
+  "author": { "name": "Android Squad" },
+  "keywords": ["android", "kotlin", "compose", "room", "ndk", "reverse-engineering"]
+}
