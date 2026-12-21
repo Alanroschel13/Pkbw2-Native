@@ -867,6 +867,13 @@ class Index:
         source that defines the address under another spelling; the detail
         is "<defined name> in <source>".
         """
+        if self.addr_map is not None and name.startswith("SDK_") and name in self.sdk_by_name:
+            # pokebw2 gives SDK_OVERLAY_DIGEST[] an object of its own
+            # (fs_overlay_digest.c, left out of the boot by tools/bw2_boot.py)
+            # where NitroSDK has a linker label; fs_overlay.c measures it
+            # against the label SDK_OVERLAY_DIGEST_END, so both are link
+            # constants, as they are for Black.
+            return "const", "0x%08X" % self.sdk_by_name[name]
         owner = self.defines.get(name)
         if owner and owner != source:
             return "matched", owner

@@ -103,6 +103,10 @@ class BuildOnPokebw2Test(unittest.TestCase):
                           "SDK_AUTOLOAD_DTCM_START": 0x02FE0000})
         refs = {name: (klass, detail) for name, klass, detail in self.idx.refs("src/a.c")}
         self.assertEqual(refs["SDK_IRQ_STACKSIZE"], ("const", "0x00000800"))
+        # a pokebw2 object under an SDK_ name is still the link constant
+        self.idx.defines["SDK_AUTOLOAD_DTCM_START"] = "src/b.c"
+        self.assertEqual(self.idx.classify("src/a.c", "SDK_AUTOLOAD_DTCM_START"),
+                         ("const", "0x02FE0000"))
 
     def test_func_spellings_are_black_addresses(self):
         self.assertEqual(self.idx._name_addr("func_02099999"), 0x02004100)

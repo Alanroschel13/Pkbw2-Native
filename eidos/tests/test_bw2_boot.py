@@ -17,6 +17,7 @@ import bw2_manifest  # noqa: E402
 UNITS = [
     {"source": "lib/nitro/src/init/crt0.c", "module": "main"},
     {"source": "src/system/game/game_dsi.c", "module": "main"},
+    {"source": "lib/nitro/src/fs/fs_overlay_digest.c", "module": "main"},
     {"source": "src/system/main.c", "module": "main"},
     {"source": "lib/nitro/src/os/os_tcm.c", "module": "itcm"},
     {"source": "src/field/field.c", "module": "ov012"},
@@ -31,21 +32,25 @@ class ListsTest(unittest.TestCase):
 
     def test_replaced(self):
         self.assertEqual(bw2_boot.replaced(UNITS),
-                         ["lib/nitro/src/init/crt0.c", "src/system/game/game_dsi.c"])
+                         ["lib/nitro/src/fs/fs_overlay_digest.c", "lib/nitro/src/init/crt0.c",
+                          "src/system/game/game_dsi.c"])
         with self.assertRaises(bw2_manifest.LayoutError):
-            bw2_boot.replaced(UNITS[2:])
+            bw2_boot.replaced(UNITS[3:])
 
     def test_port_sources_exist(self):
         sources = bw2_boot.port_sources(EIDOS)
         self.assertIn(str(EIDOS / "stubs" / "game_dsi_bw2.c"), sources)
         self.assertIn(str(EIDOS / "stubs" / "game_crt0.c"), sources)
         self.assertTrue(any("/sdk/boot/" in s for s in sources))
+        # a unit left out with no stand-in adds no port source
+        self.assertFalse(any("overlay_digest" in s for s in sources))
 
     def test_write_lists(self):
         with tempfile.TemporaryDirectory() as tmp:
             counts = bw2_boot.write_lists(Path(tmp), UNITS, EIDOS)
             self.assertEqual(counts["boot_seeds.txt"], 2)
             self.assertEqual((Path(tmp) / "shim_replaced.txt").read_text(encoding="utf-8"),
+                             "lib/nitro/src/fs/fs_overlay_digest.c\n"
                              "lib/nitro/src/init/crt0.c\nsrc/system/game/game_dsi.c\n")
 
     def test_stub_defines_black2_names(self):
