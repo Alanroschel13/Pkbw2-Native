@@ -11,7 +11,11 @@ decomp [pokebw2](https://github.com/fuddlesworth/pokebw2). A análise que motivo
 | Eidos (upstream) | `66c38fb44a3ecf40509e9b9c7cc2c8e932a3d56b` | `eidos/`, importado como subtree squash |
 | pokebw2 | `0d9be105b563c48dbff260a1e8d2e127f91ae35b` | `POKEBW2_REV` em `.github/workflows/android.yml` |
 
-Para trazer uma versão nova do Eidos sem perder as mudanças daqui:
+O `gradle-wrapper.jar` de `eidos/android/` não veio junto: o checksum dele não está na lista oficial do Gradle, e o
+CI (`gradle/actions/setup-gradle`) recusa wrappers desconhecidos. Antes de usar `eidos/android/build.py`, gere um
+wrapper oficial com `gradle wrapper --gradle-version 8.12` dentro de `eidos/android/`.
+
+Para trazer uma versão nova do Eidos sem perder as mudanças daqui (remova o jar de novo se ele voltar):
 
 ```sh
 git subtree pull --prefix=eidos https://github.com/Project-Holon/eidos.git main --squash
