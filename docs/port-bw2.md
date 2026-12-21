@@ -27,7 +27,7 @@ git subtree pull --prefix=eidos https://github.com/Project-Holon/eidos.git main 
 |---|---|---|
 | 2. Build: ler o layout do pokebw2 | **primeira peça**: o manifesto de módulos, arquivos e funções | `eidos/tools/bw2_manifest.py` |
 | 2. Build: o que o Eidos cita do Black | **medido**: o mapa por nome e a lista do que falta | `eidos/tools/bw2_portmap.py` |
-| 2. Build: parear funções sem o mesmo nome | **195 de 199** nomes pareados e revistos: 108 da primeira tabela (`cmake/` e `reimpl`), 85 grafias `func_` do port e 2 nomes iguais que apontam para outra função; 4 sem par |  `eidos/tools/bw2_namematch.py`, `eidos/tools/bw2_names.tsv` |
+| 2. Build: parear funções sem o mesmo nome | **234 de 238** nomes pareados e revistos: 108 da primeira tabela (`cmake/` e `reimpl`), 85 grafias `func_` do port, 39 funções do declared set dos mods e 2 nomes iguais que apontam para outra função; 4 sem par |  `eidos/tools/bw2_namematch.py`, `eidos/tools/bw2_names.tsv` |
 | 2. Build: as unidades do pokebw2 no formato do Eidos | **feito**: as entradas que `tools/gametree.py` dá para o aletheia | `eidos/tools/bw2_gametree.py` |
 | 2. Build: os geradores do Eidos sobre o pokebw2 | **o configure do CMake planeja o boot do BW2** (`-DPOKEBW2_ROOT`): 548 unidades, 156 funções cortadas pelos shims, `crt0.c` e `game_dsi.c` substituídos inteiros | `eidos/tools/gametree.py`, `closure.py`, `bootlink.py`, `eidos/tools/bw2_addrmap.py`, `eidos/tools/bw2_boot.py`, `eidos/cmake/bw2.cmake` |
 | 3. ROM: reconhecer Black 2 e White 2 | **feito no instalador**, com `-DEIDOS_FAMILY_BW2` | `eidos/install/game_family.h`, `ndsrom.c`, `setup.c` |
@@ -296,6 +296,31 @@ Também comparei os corpos dos 283 pares feitos pelo mesmo nome. Dois nomes igua
 `CARDi_IdentifyBackupCore` do Black é o `CARDi_IdentifyBackupTask` do BW2. Os dois entram como `manual`, e uma linha
 `manual` revista (`ok`) vale mais que o mesmo nome. Os outros pares de nota baixa são funções do SDK que um lado escreve em `asm` ou
 com outra função inline.
+
+### O declared set dos mods
+
+`mod/declared_set.txt` lista as funções que um mod pode interceptar, com o endereço e o nome do Black e os eventos
+que o port liga a cada uma (`save.begin`, `item.add`, `money.change`...). O `bootlink.py generate` emite um slot por
+linha `arm9`; no BW2, ele procurava esses endereços do Black no espaço do BW2 e parava em 50 linhas. O
+`bw2_portmap.py` agora lê as linhas `arm9` como mais um tipo de referência (`declared`), e o `bw2_namematch.py` as
+pareia por padrão. As 56 linhas resolvem: 15 pelo mesmo nome (o SDK: `WM_*`, `DWC_*`, `FS_*`) e 41 pela tabela.
+
+Das 39 funções do jogo, 16 saíram `candidate` ou `callsite` e estão certas. As 23 `weak` viraram `manual`, lendo os
+dois lados: metade tinha par errado de mesma forma (`POKE_TOOL_RecoverAllPP` → `CancelFileStream`). Alguns pares:
+
+- `SAVE_CONTROL_StartSave` → `SaveControl_StartSave`; `SAVE_CONTROL_MainSave` → `SaveControl_ContinueSave` (o mesmo
+  apagar dos presentes de fora antes do passo do save);
+- `MYITEM_SAVEDATA_AddItem` → `BagSave_AddItem`; `MISC_SetBadge` → `addBadge`; `GAME_DATA_GetMiscSave` →
+  `getTrainerCardDataBlkAddress` (o bloco das insígnias e do dinheiro);
+- `POKE_TOOL_PushMove` → `PokemonParty_SetLastMove`, `POKE_TOOL_RecoverAllPP` → `PokemonParty_PPRecover`,
+  `POKE_TOOL_SetMoveSlot` → `PokemonParty_SetMove` (corpos iguais, campo a campo);
+- `GAME_COMM_CallHandler` → `GameCommSystem_FieldCreate` e `GAME_COMM_CallKindNotify` → `GameCommSystem_FieldDelete`
+  (nos dois jogos, quem chama é a criação e a destruição do campo);
+- `COMM_PLAYER_SUPPORT_SetSeason` → `Season_Set` (chamado pela troca de mapa nos dois);
+- `ZUKAN_SAVE_RegisterSeen` → `PokemonDex_RegistPkm`, `ZUKAN_SAVE_RegisterCaught` → `addPkmToDex`.
+
+`GAME_DATA_LoadFromSave` → `GameData_LoadBackup` é `static` no BW2; o `generate` vai dizer se o slot aceita isso. As
+linhas dos overlays (251) ficam para quando o `ovlink.py` ler o pokebw2: os overlays do BW2 são outros.
 
 Para marcar um par, troque `review` para `ok` ou `wrong`. Um par achado à mão entra com `verdict` = `manual` e
 `review` = `ok`. Rodar a ferramenta de novo mantém as revisões dos pares que não mudaram e as linhas `manual`, e o
