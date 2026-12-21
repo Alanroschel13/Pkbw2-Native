@@ -151,7 +151,7 @@ def _language_condition(rest):
     return bool(eval("".join(py), {"__builtins__": {}}))
 
 
-def host_branches(text):
+def host_branches(text, *, without_bugfix=False):
     """`text` with the mwcc-only branches of `#ifdef __MWERKS__` and
     `#ifndef __MWERKS__` blocks blanked (same length, so positions in it are positions in `text`), as
     the host compiler sees it.  aletheia writes host forms beside the DS
@@ -161,14 +161,17 @@ def host_branches(text):
     LANGUAGE_JAPANESE`, btlv_core.c's BTLV_CORE_StepOpeningDemo gives one
     `if (...) {` per language).
 
+    The BW2 boot builds without BUGFIX. When requested, select that
+    branch as well so alternate braces do not hide later definitions.
+
     The tree's per-file header pairs go too (`header_renames`): the name a
     unit renames the header's declaration of is not a macro of the unit, and
     the port renames that name itself."""
-    if "__MWERKS__" not in text and "LANGUAGE" not in text:
+    if "__MWERKS__" not in text and "LANGUAGE" not in text and not (without_bugfix and "BUGFIX" in text):
         return header_renames(text)
     lines = text.split("\n")
     # A stack of [kind, keep_current_branch, keep_outer, a_branch_taken]:
-    # kind "mw" for __MWERKS__, "lang" for LANGUAGE, None for the rest
+    # kind "undefined" for a known absent macro, "lang" for LANGUAGE, None for the rest
     stack = []
     keep = True
     for i, line in enumerate(lines):
@@ -176,11 +179,13 @@ def host_branches(text):
         if m:
             d, rest = m.group(1), m.group(2).strip()
             if d in ("ifdef", "ifndef", "if"):
-                mw = d in ("ifdef", "ifndef") and rest.split()[:1] == ["__MWERKS__"]
+                macro = rest.split()[:1]
+                undefined = d in ("ifdef", "ifndef") and (
+                    macro == ["__MWERKS__"] or (without_bugfix and macro == ["BUGFIX"]))
                 lang = _language_condition(rest) if d == "if" else None
-                if mw:
+                if undefined:
                     branch = d == "ifndef"
-                    stack.append(["mw", branch, keep, branch])
+                    stack.append(["undefined", branch, keep, branch])
                     keep = keep and branch
                     lines[i] = " " * len(line)
                     continue
@@ -190,7 +195,7 @@ def host_branches(text):
                     lines[i] = " " * len(line)
                     continue
                 stack.append([None, True, keep, True])
-            elif d in ("else", "elif") and stack and stack[-1][0] == "mw":
+            elif d in ("else", "elif") and stack and stack[-1][0] == "undefined":
                 stack[-1][1] = not stack[-1][1]
                 keep = stack[-1][2] and stack[-1][1]
                 lines[i] = " " * len(line)
@@ -220,11 +225,11 @@ def host_branches(text):
     return "\n".join(lines)
 
 
-def _mask(text):
+def _mask(text, *, without_bugfix=False):
     """`text` with comments, strings and character constants blanked (same
     length, newlines kept), and preprocessor lines blanked; the mwcc-only
     branches too (host_branches)."""
-    text = host_branches(text)
+    text = host_branches(text, without_bugfix=without_bugfix)
     out = list(text)
     i, n = 0, len(text)
     line_start = True
@@ -276,7 +281,7 @@ def _mask(text):
 _FUNCTIONS = None        # alcache.ParseCache, made on first use
 
 
-def functions(text):
+def functions(text, *, without_bugfix=False):
     """[(name, head_start, body_open, body_end, is_asm)] for every top-level
     function definition; positions index `text`, body_end is one past '}'.
     Kept between runs while the text and this file are the same."""
@@ -284,11 +289,12 @@ def functions(text):
     if _FUNCTIONS is None:
         import alcache
         _FUNCTIONS = alcache.ParseCache("gamecut-functions", [os.path.abspath(__file__)])
-    return _FUNCTIONS.get(("functions",), text, lambda: _functions(text))
+    return _FUNCTIONS.get(("functions", without_bugfix), text,
+                          lambda: _functions(text, without_bugfix=without_bugfix))
 
 
-def _functions(text):
-    m = _mask(text)
+def _functions(text, *, without_bugfix=False):
+    m = _mask(text, without_bugfix=without_bugfix)
     out = []
     depth = 0
     start = 0           # start of the current top-level declaration
@@ -366,7 +372,7 @@ def rename_defs(text, renames):
     return "".join(pieces)
 
 
-def data_definitions(text):
+def data_definitions(text, *, without_bugfix=False):
     """{name: [(start, end, eq), ...]} for every file-scope object definition
     with one declarator (`OSThreadInfo OSi_ThreadInfo;`, `int x[4] = {...};`):
     start and end index `text` (end one past the `;`), eq is the `=` of an
@@ -376,8 +382,9 @@ def data_definitions(text):
     function pointers, lists of declarators, an array whose size comes from
     its initialiser (`int t[] = {...}`: its extern would be incomplete), and
     a declaration with a preprocessor line inside."""
-    m = _mask(text)
-    funcs = sorted((hs, be) for _n, hs, _bo, be, _a in functions(text))
+    m = _mask(text, without_bugfix=without_bugfix)
+    funcs = sorted((hs, be) for _n, hs, _bo, be, _a
+                   in functions(text, without_bugfix=without_bugfix))
     out = {}
     i, n = 0, len(m)
     fi = 0
@@ -448,14 +455,14 @@ def _one_definition(text, m, start, semi):
     return mm.group(1), (start, semi + 1, None if eq is None else start + eq)
 
 
-def extern_data(text, names):
+def extern_data(text, names, *, without_bugfix=False):
     """`text` with the file-scope definitions of `names` (data_definitions)
     turned into extern declarations, the line count kept: another unit (a
     shim) defines the object, and this one only refers to it.  The
     declaration is the definition's own text up to its initialiser, its
     comments blanked.  Returns the text and the names it changed."""
-    defs = data_definitions(text)
-    m = _mask(text)
+    defs = data_definitions(text, without_bugfix=without_bugfix)
+    m = _mask(text, without_bugfix=without_bugfix)
     hits = sorted((span, nm) for nm in names for span in defs.get(nm, ()))
     pieces, last, done = [], 0, []
     for (start, end, eq), nm in hits:
@@ -523,7 +530,7 @@ def inline_definition(name, asm_body):
     return None
 
 
-def cut(text, drop, cut_asm, drop_decls=False, keep_decls=()):
+def cut(text, drop, cut_asm, drop_decls=False, keep_decls=(), *, without_bugfix=False):
     """`text` with the chosen definitions replaced by prototypes.
 
     With `drop_decls` the functions in `drop` leave no declaration at all:
@@ -536,7 +543,7 @@ def cut(text, drop, cut_asm, drop_decls=False, keep_decls=()):
     pieces = []
     last = 0
     cut_names = []
-    for name, hs, bo, be, is_asm in functions(text):
+    for name, hs, bo, be, is_asm in functions(text, without_bugfix=without_bugfix):
         if name not in drop and not (cut_asm and is_asm):
             continue
         inline = None
@@ -581,7 +588,7 @@ def cut(text, drop, cut_asm, drop_decls=False, keep_decls=()):
     changed = True
     while changed:
         changed = False
-        for name, hs, bo, _be, _a in functions(out):
+        for name, hs, bo, _be, _a in functions(out, without_bugfix=without_bugfix):
             head = out[hs:bo]
             if re.match(r"\s*static\b", head) and re.search(
                     # a declaration: type words, then the name (not a macro
@@ -609,9 +616,9 @@ def cut(text, drop, cut_asm, drop_decls=False, keep_decls=()):
     # the copy only declares it.
     data_drop = set(drop) - set(cut_names)
     if data_drop:
-        data_drop -= {f[0] for f in functions(out)}
+        data_drop -= {f[0] for f in functions(out, without_bugfix=without_bugfix)}
     if data_drop:
-        out, _data = extern_data(out, data_drop)
+        out, _data = extern_data(out, data_drop, without_bugfix=without_bugfix)
     # The tree's per-file header pair stays in the copy (header_renames):
     # it is the unit's own way of correcting the header's declaration of a
     # name (the header says u8 *, the unit reads the 32-bit slot), and the
