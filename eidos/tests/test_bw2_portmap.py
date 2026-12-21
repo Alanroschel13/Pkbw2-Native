@@ -127,6 +127,25 @@ class PortmapTest(unittest.TestCase):
         self.assertEqual(status[("reimpl", "GFL_HEAP_Free")]["bw2"]["module"], "ov001")
         self.assertEqual(status[("patch", "ENCEFF_Start")]["status"], "not_in_pokebw2")
 
+    def test_manual_row_over_the_same_name(self):
+        # Black's NNSi_GfdAllocLnkVram is Black 2's NNSi_GfdAllocLnkVramAligned
+        bw2 = {"Same": {"module": "main", "addr": 0x02000000, "file": "a.c"},
+               "Moved": {"module": "main", "addr": 0x02000100, "file": "a.c"}}
+        manual = {"bw1_name": "Same", "bw2_name": "Moved", "verdict": "manual", "review": "ok"}
+        auto = dict(manual, verdict="candidate")
+        ref = [{"kind": "reimpl", "name": "Same"}]
+        self.assertEqual(bw2_portmap.resolve(ref, {}, bw2, {"Same": manual})[0]["bw2"]["addr"], 0x02000100)
+        # only a reviewed manual row overrides; a body match never does
+        self.assertEqual(bw2_portmap.resolve(ref, {}, bw2, {"Same": auto})[0]["status"], "by_name")
+        unreviewed = dict(manual, review="auto")
+        self.assertEqual(bw2_portmap.resolve(ref, {}, bw2, {"Same": unreviewed})[0]["status"], "by_name")
+
+    def test_lookup_qualified_name(self):
+        bw2 = {"Apply_": {"module": "main", "addr": 0x02000000, "file": "lib/cell.c"}}
+        self.assertEqual(bw2_portmap.lookup(bw2, "Apply_@lib/cell.c")["addr"], 0x02000000)
+        self.assertIsNone(bw2_portmap.lookup(bw2, "Apply_@lib/other.c"))
+        self.assertIsNone(bw2_portmap.lookup(bw2, "Missing"))
+
     def test_bad_address(self):
         path = self.aletheia / "layout" / "function_addrs.tsv"
         path.write_text(FUNCTION_ADDRS + "arm9\tzz\tBroken\tarm\t4\tx.c\tno\n", encoding="utf-8")

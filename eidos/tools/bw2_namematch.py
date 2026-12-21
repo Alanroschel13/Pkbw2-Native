@@ -39,7 +39,7 @@ such a row as it is. A name defined in several pokebw2 files is written
 `name@source`.
 
     python3 -I tools/bw2_namematch.py --aletheia ../aletheia --pokebw2 ../pokebw2 \\
-        --kinds cmake,reimpl -o tools/bw2_names.tsv
+        -o tools/bw2_names.tsv
 """
 
 from __future__ import annotations
@@ -56,6 +56,8 @@ _spec = importlib.util.spec_from_file_location("bw2_portmap", HERE / "bw2_portma
 bw2_portmap = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(bw2_portmap)
 bw2_manifest = bw2_portmap.bw2_manifest
+sys.path.insert(0, str(HERE))
+import bw2_addrmap  # noqa: E402
 
 CANDIDATE_SCORE = 0.80
 CANDIDATE_MARGIN = 0.10
@@ -239,6 +241,20 @@ def verdict(score: float, runner_up: float, name: str | None) -> str:
     return "weak"
 
 
+def spelling_names(eidos: Path, bw1_layout: dict, bw2_names: dict) -> list[tuple[str, str]]:
+    """The Black functions sdk/ and stubs/ spell by a static address whose name
+    pokebw2 does not have: (name, aletheia file)."""
+    out = []
+    for addr in bw2_addrmap.port_addresses(eidos):
+        for region in bw2_addrmap.STATIC_REGIONS:
+            entry = bw1_layout.get((region, addr))
+            if entry is not None:
+                if entry["name"] not in bw2_names and entry["file"].endswith(".c"):
+                    out.append((entry["name"], entry["file"]))
+                break
+    return out
+
+
 def match(aletheia: Path, pokebw2: Path, eidos: Path, version: str, kinds: set[str]) -> list[dict]:
     bw1_layout = bw2_portmap.load_aletheia(aletheia)
     bw2_names = bw2_portmap.load_pokebw2(pokebw2, version)
@@ -247,10 +263,14 @@ def match(aletheia: Path, pokebw2: Path, eidos: Path, version: str, kinds: set[s
     for ref in resolved:
         if ref["kind"] in kinds and ref["status"] == "not_in_pokebw2" and ref.get("bw1_file"):
             wanted.setdefault(ref["name"], ref["bw1_file"])
+    if "spelling" in kinds:
+        # the func_/sub_ addresses of sdk/ and stubs/ (tools/bw2_addrmap.py)
+        for name, bw1_file in spelling_names(eidos, bw1_layout, bw2_names):
+            wanted.setdefault(name, bw1_file)
     # the ARM9 references (cmake, reimpl) live in the main module and its
     # autoloads; overlay references can be anywhere
     manifest = bw2_manifest.build_manifest(pokebw2, version)
-    if kinds <= {"cmake", "reimpl"}:
+    if kinds <= {"cmake", "reimpl", "spelling"}:
         modules = {m["name"] for m in manifest["modules"] if m["kind"] != "overlay"}
         regions = {"arm9", "arm9_autoload0_ITCM", "twl"}
     else:
@@ -308,6 +328,11 @@ def keep_reviews(rows: list[dict], previous: list[dict]) -> None:
             row.update(manual[row["bw1_name"]])
             continue
         row["review"] = reviewed.get((row["bw1_name"], row["bw2_name"]), row["review"])
+    # a manual row for a name the tool did not look for (one whose same name in
+    # pokebw2 is another function) stays too
+    present = {row["bw1_name"] for row in rows}
+    rows.extend(dict(r) for name, r in manual.items() if name not in present)
+    rows.sort(key=lambda row: row["bw1_name"])
 
 
 def write_table(path: Path, rows: list[dict]) -> None:
@@ -321,8 +346,9 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--aletheia", type=Path, required=True, help="aletheia checkout")
     parser.add_argument("--pokebw2", type=Path, required=True, help="pokebw2 checkout")
     parser.add_argument("--version", default="b2_us", help="pokebw2 version: b2_us or w2_us")
-    parser.add_argument("--kinds", default="cmake,reimpl",
-                        help="comma-separated reference kinds: cmake, reimpl, patch, symbol")
+    parser.add_argument("--kinds", default="cmake,reimpl,spelling",
+                        help="comma-separated reference kinds: cmake, reimpl, spelling (the func_ "
+                             "addresses of sdk/ and stubs/), patch, symbol")
     parser.add_argument("-o", "--output", type=Path, help="write the table here (TSV)")
     args = parser.parse_args(argv)
     kinds = {k.strip() for k in args.kinds.split(",") if k.strip()}

@@ -161,6 +161,20 @@ def load_names(path: Path | None) -> dict[str, dict]:
     return table
 
 
+def lookup(bw2: dict, name: str) -> dict | None:
+    """Where pokebw2 defines `name`; `name@source` also finds the bare name
+    when that is its only definition in the symbol table and lives in source
+    (a second static of that name, in C only, makes tools/bw2_namematch.py
+    write the qualified spelling)."""
+    entry = bw2.get(name)
+    if entry is None and "@" in name:
+        bare, source = name.split("@", 1)
+        entry = bw2.get(bare)
+        if entry is not None and entry["file"] != source:
+            entry = None
+    return entry
+
+
 def resolve(refs: list[dict], bw1: dict, bw2: dict, names: dict | None = None) -> list[dict]:
     names = names or {}
     out = []
@@ -176,16 +190,21 @@ def resolve(refs: list[dict], bw1: dict, bw2: dict, names: dict | None = None) -
             name = known["name"]
             entry["name"] = name
             entry["bw1_file"] = known["file"]
+        row = names.get(name)
+        paired = lookup(bw2, row["bw2_name"]) if row is not None else None
         if UNNAMED_RE.match(name):
             entry["status"] = "unnamed"
-        elif name in bw2:
+        elif name in bw2 and not (paired is not None and row.get("verdict") == "manual"
+                                   and row.get("review") == "ok"):
+            # the same name, unless a reviewed manual row says the name moved
+            # (Black's NNSi_GfdAllocLnkVram is Black 2's NNSi_GfdAllocLnkVramAligned)
             entry["status"] = "by_name"
             entry["bw2"] = bw2[name]
-        elif name in names and names[name]["bw2_name"] in bw2:
+        elif paired is not None:
             entry["status"] = "by_table"
-            entry["bw2_name"] = names[name]["bw2_name"]
-            entry["review"] = names[name].get("review", "auto")
-            entry["bw2"] = bw2[names[name]["bw2_name"]]
+            entry["bw2_name"] = row["bw2_name"]
+            entry["review"] = row.get("review", "auto")
+            entry["bw2"] = paired
         else:
             entry["status"] = "not_in_pokebw2"
         out.append(entry)

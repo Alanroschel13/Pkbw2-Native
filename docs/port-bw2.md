@@ -27,7 +27,7 @@ git subtree pull --prefix=eidos https://github.com/Project-Holon/eidos.git main 
 |---|---|---|
 | 2. Build: ler o layout do pokebw2 | **primeira peça**: o manifesto de módulos, arquivos e funções | `eidos/tools/bw2_manifest.py` |
 | 2. Build: o que o Eidos cita do Black | **medido**: o mapa por nome e a lista do que falta | `eidos/tools/bw2_portmap.py` |
-| 2. Build: parear funções sem o mesmo nome | **107 de 110** nomes do boot pareados (73 pelo código, 34 à mão); os 3 restantes só servem a um teste | `eidos/tools/bw2_namematch.py`, `eidos/tools/bw2_names.tsv` |
+| 2. Build: parear funções sem o mesmo nome | **195 de 199** nomes pareados e revistos: 108 da primeira tabela (`cmake/` e `reimpl`), 85 grafias `func_` do port e 2 nomes iguais que apontam para outra função; 4 sem par |  `eidos/tools/bw2_namematch.py`, `eidos/tools/bw2_names.tsv` |
 | 2. Build: as unidades do pokebw2 no formato do Eidos | **feito**: as entradas que `tools/gametree.py` dá para o aletheia | `eidos/tools/bw2_gametree.py` |
 | 2. Build: os geradores do Eidos sobre o pokebw2 | **o plano do boot roda**: 383 unidades, 133 funções cortadas pelos shims | `eidos/tools/gametree.py`, `closure.py`, `bootlink.py`, `eidos/tools/bw2_addrmap.py` |
 | 3. ROM: reconhecer Black 2 e White 2 | **feito no instalador**, com `-DEIDOS_FAMILY_BW2` | `eidos/install/game_family.h`, `ndsrom.c`, `setup.c` |
@@ -93,8 +93,9 @@ conferidos com `cmp`.
    `MTX_Identity33_`. Lido como endereço do BW2, isso aponta para outra função. Num primeiro ensaio, o `func_0206CB8C`
    de um shim (o `NNSi_G3dFuncSbc_NODEMIX` do Black) cortava o `NNS_SndArcInitOnMemory` do BW2. O
    `tools/bw2_addrmap.tsv` traduz cada endereço que `sdk/` e `stubs/` escrevem: endereço do Black, nome no aletheia,
-   mesmo nome ou par da `bw2_names.tsv` no pokebw2, e endereço no Black 2. São 451 endereços, e 358 caem num módulo
-   estático do BW2. Os 86 nomes ainda sem par entram na tabela de nomes depois. O `closure.py` usa a tabela, e o
+   mesmo nome ou par da `bw2_names.tsv` no pokebw2, e endereço no Black 2. São 451 endereços, e 443 caem num módulo
+   estático do BW2 (282 pelo mesmo nome, 162 pela tabela de nomes). Ficam de fora 1 nome sem par e 6 endereços que o
+   aletheia não lista. O `closure.py` usa a tabela, e o
    `bootlink.py` deixa de escrever o endereço do BW2 como `func_`. Os 50 nomes `func_`/`sub_` que o próprio
    pokebw2 mantém (como `func_02005420`, que um shim também escreve) são lidos como endereços do BW2, sem tradução.
    A tabela vale para o `b2_us`; com outra versão em `EIDOS_BW2_VERSION`, o `closure.py` para com erro.
@@ -110,10 +111,10 @@ Ensaio a partir do `main` do BW2, com todos os `.c` de `sdk/` e `stubs/` como sh
 |---|---|---|
 | Unidades na closure | 314 | 383 |
 | Funções cortadas porque o port as define | 175 | 133 (33 pelo endereço traduzido) |
-| Corpos `asm` (com substituto em `sdk/asm`) | 96 (51) | 105 (46) |
+| Corpos `asm` (com substituto em `sdk/asm`) | 96 (51) | 105 (50) |
 
 O que fica aberto no BW2 é pouco: as constantes de linker (`SDK_*`), as `SVC_*` dos dois arquivos `.s` e alguns
-rótulos (`OS_IRQTable`, `ARM9_CTOR_START`, `_fp_init`). Os 59 `asm` sem substituto se concentram no `crt0.c`, que o
+rótulos (`OS_IRQTable`, `ARM9_CTOR_START`, `_fp_init`). Os 55 `asm` sem substituto se concentram no `crt0.c`, que o
 Black também deixa de fora inteiro, e em `os_protectionRegion.c`.
 
 ## Mapa das referências do Eidos
@@ -183,16 +184,38 @@ Os 3 restantes (`APP_POWER_IsReady`, `APP_POWER_IsSupported`, `OVERLAY_LAUNCH_Dr
 servem ao teste `test_armdata_real`, que lê a tabela de procs em 0x020A0480 do Black, e não ao boot. O port escolhe
 amostras próprias do BW2 para esse teste.
 
+### As grafias `func_` do port
+
+O `bw2_namematch.py` também procura par para as funções que `sdk/` e `stubs/` escrevem pelo endereço do Black
+(`--kinds` inclui `spelling` por padrão) e que não têm o mesmo nome no pokebw2. São 86 nomes. Saíram 23 `candidate`,
+22 `callsite`, 39 `weak` e 2 sem corpo. Revisei todos lendo os dois lados:
+
+- Dos 45 `candidate` e `callsite`, 44 estão certos. `NNS_G2dResetOamSoftEmuAutoZOffset` → `OS_FinalizeDeliverArg` era
+  só a mesma forma de uma linha; o par certo é `NNSi_G2dResetOamSoftEmuAutoZOffset`.
+- Dos 41 `weak`, 40 viraram `manual`. Saíram pela ordem das funções nos arquivos (as três `NNSi_G2dFixup*` → os
+  `Unpack*` do NCE, do NMC e do `g2d_Load.c`; `CLACT_SetAnimSeq` → `CellActorAnim_SetSequence`), pela ordem do runtime
+  de ponto flutuante (`_s32_to_float` → `_fflt`, `__fmul` → `_fmul`) e por trechos únicos do corpo (a semente
+  `0xc35ffb` de `GAMESYSTEM_ProcInit` → `GameSystem_Init`).
+- `GFL_NET_SAVE_CreateScreenWork` fica `wrong`: nenhuma função do BW2 tem o mesmo corpo. O port só o cita num
+  comentário.
+
+Também comparei os corpos dos 283 pares feitos pelo mesmo nome. Dois nomes iguais apontam para outra função. O
+`NNSi_GfdAllocLnkVram` do Black recebe o alinhamento: é o `NNSi_GfdAllocLnkVramAligned` do BW2. O
+`CARDi_IdentifyBackupCore` do Black é o `CARDi_IdentifyBackupTask` do BW2. Os dois entram como `manual`, e uma linha
+`manual` revista (`ok`) vale mais que o mesmo nome. Os outros pares de nota baixa são funções do SDK que um lado escreve em `asm` ou
+com outra função inline.
+
 Para marcar um par, troque `review` para `ok` ou `wrong`. Um par achado à mão entra com `verdict` = `manual` e
 `review` = `ok`. Rodar a ferramenta de novo mantém as revisões dos pares que não mudaram e as linhas `manual`, e o
-`bw2_portmap.py` ignora os `wrong`. Um nome estático que mais de um arquivo do pokebw2 define vira `nome@arquivo`
+`bw2_portmap.py` ignora os `wrong`. Uma linha `manual` também fica quando o nome não está entre os procurados, para
+corrigir um par feito pelo mesmo nome. Um nome estático que mais de um arquivo do pokebw2 define vira `nome@arquivo`
 (`AllocFromHead@lib/nnsys/src/fnd/expheap.c`).
 
 Com a tabela, o mapa fica assim:
 
 | Onde | Mesmo nome | Pela tabela | Falta | Total |
 |---|---|---|---|---|
-| `cmake/` | 186 | 107 | 3 (só teste) | 296 |
+| `cmake/` | 185 | 108 | 3 (só teste) | 296 |
 | `stubs/reimpl_*` | 3 | 22 | 0 | 25 |
 
 A comparação já mostra diferenças reais do BW2. O `GameInit` carrega os overlays 12 e 27, enquanto o
@@ -207,7 +230,7 @@ Os dois rodam no job `bw2-port` do CI, sem ROM:
 cd eidos
 cc -std=c99 -Wall -Wextra -Werror -DEIDOS_FAMILY_BW2 -Iinstall -Isdk tests/test_rom_family.c \
    install/ndsrom.c install/sha1.c install/fsutil.c install/blz.c -o /tmp/trf && /tmp/trf /tmp
-python3 -I -m unittest discover -s tests -p 'test_bw2_*.py'   # 41 testes
+python3 -I -m unittest discover -s tests -p 'test_bw2_*.py'   # 45 testes
 ```
 
 O CI também compila o teste sem a macro, para garantir que o build de Black/White continua igual, e roda o
