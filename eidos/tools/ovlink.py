@@ -1625,8 +1625,8 @@ class Pokebw2(Aletheia):
         """{veneer address: target} of the linker's interworking veneers.
         mwldarm names them func_[ovNNN_]XXXXXXXX: an ARM one is
         `ldr ip, [pc]; bx ip` and the target word (12 bytes, the word a
-        kind:load reloc), a Thumb one `bx pc; nop` (2 bytes) falling into
-        the ARM one 4 bytes on.  No C defines them: a call names the target."""
+        kind:load reloc) or `ldr pc, [pc, #-4]` and the word (8 bytes), a
+        Thumb one `bx pc; nop` (2 bytes) falling into the ARM one 4 bytes on.  No C defines them: a call names the target."""
         out = {}
         for mod in self._manifest["modules"]:
             if mod["kind"] not in ("overlay", "main"):
@@ -1638,6 +1638,10 @@ class Pokebw2(Aletheia):
                     continue
                 if f.get("mode") == "arm" and f.get("size") == 12 and f["addr"] + 8 in relocs:
                     arm[f["addr"]] = relocs[f["addr"] + 8]
+                elif f.get("mode") == "arm" and f.get("size") == 8 and f["addr"] + 4 in relocs:
+                    # `ldr pc, [pc, #-4]` and the target word (a far call
+                    # into the ITCM or an autoload, ov257)
+                    arm[f["addr"]] = relocs[f["addr"] + 4]
             out.update(arm)
             for f in mod["functions"]:
                 if (f.get("mode") == "thumb" and f.get("size") == 2 and
@@ -1671,6 +1675,20 @@ class Pokebw2(Aletheia):
 
     def data_object_relocs(self, oid):
         return self._image_relocs(oid)
+
+
+def index_class(root):
+    """Pokebw2 for a pokebw2 checkout (config/, no layout/), else Aletheia."""
+    if os.path.isdir(os.path.join(root, "config")) and \
+            not os.path.isdir(os.path.join(root, "layout")):
+        return Pokebw2
+    return Aletheia
+
+
+def summary_lines(rep):
+    """--summary: the report's header lines and its one row per overlay."""
+    rows = [k for k, line in enumerate(rep) if re.match(r"^ov\d{3}  0x", line)]
+    return rep[:(rows[-1] + 1) if rows else 1]
 
 
 # ---------------------------------------------------------------------------
@@ -1741,13 +1759,17 @@ class Link:
         self.args = args
         self.root = os.path.abspath(args.aletheia_root)
         # a pokebw2 checkout (Black 2) has config/, aletheia has layout/
-        self.al = (Pokebw2(self.root) if os.path.isdir(os.path.join(self.root, "config"))
-                   and not os.path.isdir(os.path.join(self.root, "layout")) else Aletheia(self.root))
+        self.al = index_class(self.root)(self.root)
         global SCAN_WITHOUT_BUGFIX
         SCAN_WITHOUT_BUGFIX = self.al.CONFIG_INDEX
+        INCLUDE_DIRS[:] = []
         if self.al.CONFIG_INDEX:
             # pokebw2 keeps its headers under include/ and lib/*/include.
-            INCLUDE_DIRS[:] = closure.pokebw2_include_dirs(self.root)
+            dirs = closure.pokebw2_include_dirs(self.root)
+            if dirs is None:
+                raise SystemExit("ovlink.py: %s has config/ but is not a pokebw2 checkout "
+                                 "closure.py reads (config/b2_us/arm9/config.yaml)" % self.root)
+            INCLUDE_DIRS[:] = dirs
             # The port's overlay C (stubs/ov/, sdk/asm/ov/) is Black's, by
             # Black's overlay numbers: none of it applies to Black 2 unless
             # the caller names a directory of its own.
@@ -3842,18 +3864,19 @@ def write_report(link, path):
         rk = {}
         for x in st.relocs:
             rk[x["kind"]] = rk.get(x["kind"], 0) + 1
-        if st.static_at:
-            p("%s  statics %d  named from outside their unit %d" % (
-                st.ov.tag, len(st.static_at), len(st.static_refs)))
+        # pokebw2's file-local functions, on the overlay's own row (the
+        # summary prints one row per overlay)
+        statics = ("  statics %d  named from outside their unit %d"
+                   % (len(st.static_at), len(st.static_refs))) if st.static_at else ""
         p("%s  0x%08X..0x%08X  units %d  excluded %d  defined %d  stubs %d  data %s  "
           "relocs %s  code literals %d  implicit decls %d  private copies %d  "
-          "own names %d  slots %d" % (
+          "own names %d  slots %d%s" % (
               st.ov.tag, st.ov.lo, st.ov.hi, len(st.units), len(st.excluded), len(st.at),
               len(st.stubs), " ".join("%s=%d" % kv for kv in sorted(kinds.items())) or "0",
               " ".join("%s=%d" % kv for kv in sorted(rk.items())) or "0",
               len(st.code_literals), sum(len(u.protos) for u in st.units),
               sum(len(u.private) for u in st.units),
-              sum(len(u.shares) for u in st.units), len(st.mod_slots)))
+              sum(len(u.shares) for u in st.units), len(st.mod_slots), statics))
     for oid in link.ids:
         st = link.state[oid]
         for rel, why in st.excluded:
@@ -4016,7 +4039,7 @@ def main(argv=None):
     for line in link.event_notes:
         print("ovlink.py: %s" % line, file=sys.stderr)
     if args.summary:
-        print("\n".join(rep[:1 + len(link.ids)]))
+        print("\n".join(summary_lines(rep)))
     return 0
 
 

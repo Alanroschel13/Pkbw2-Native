@@ -200,16 +200,21 @@ jobs:
             --aletheia-root ../build/pokebw2 --overlays ALL --out-dir ../build/bw2ovl --summary \
             > ../build/bw2ovl_summary.txt
           head -1 ../build/bw2ovl_summary.txt
-          python3 - ../build/bw2ovl_summary.txt <<'PY'
+          python3 - ../build/bw2ovl/ovl_report.txt <<'PY'
           import re, sys
           text = open(sys.argv[1]).read()
-          total = lambda key: sum(int(x) for x in re.findall(key + r" (\d+)", text))
           m = re.search(r"(\d+) overlays, (\d+) translation units", text)
           ovs, units = int(m.group(1)), int(m.group(2))
+          # one row per overlay; the totals are summed over every row
+          rows = re.findall(r"^ov\d{3}  0x.*$", text, re.M)
+          total = lambda key: sum(int(x) for r in rows for x in re.findall(key + r" (\d+)", r))
           defined, stubs, excluded = total("defined"), total("stubs"), total("excluded")
-          print("overlays %d units %d defined %d stubs %d excluded %d" % (ovs, units, defined, stubs, excluded))
+          print("overlays %d rows %d units %d defined %d stubs %d excluded %d"
+                % (ovs, len(rows), units, defined, stubs, excluded))
+          assert len(rows) == ovs, "a row per overlay: %d rows for %d overlays" % (len(rows), ovs)
           assert ovs >= 250 and units >= 1200, "too few overlays or units"
-          assert defined >= 8000, "too few defined functions"
-          assert stubs <= 100, "too many stubs: %d" % stubs
-          assert excluded <= 20, "too many excluded units: %d" % excluded
+          assert defined >= 13000, "too few defined functions"
+          # the excluded asm units (DSProt, DWC crypt) leave their functions as stubs
+          assert stubs <= 200, "too many stubs: %d" % stubs
+          assert excluded <= 11, "too many excluded units: %d" % excluded
           PY

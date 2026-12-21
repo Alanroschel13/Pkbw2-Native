@@ -539,6 +539,29 @@ class OvlinkPokebw2Test(unittest.TestCase):
             ], [(0x7c, 0x021BC71D), (0x88, 0x02000001)])
             self.assertEqual(al.veneers(), {0x74: 0x021BC71D, 0x70: 0x021BC71D})
 
+    def test_short_arm_veneer(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            al = self._index(Path(tmp), [
+                {"name": "func_ov005_00000068", "addr": 0x68, "mode": "arm", "size": 8},
+            ], [(0x6c, 0x02700938)])
+            self.assertEqual(al.veneers(), {0x68: 0x02700938})
+
+    def test_index_class(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "config").mkdir()
+            self.assertIs(self.ovlink.index_class(str(root)), self.ovlink.Pokebw2)
+            (root / "layout").mkdir()
+            self.assertIs(self.ovlink.index_class(str(root)), self.ovlink.Aletheia)
+
+    def test_summary_keeps_every_overlay_row(self):
+        rep = ["ovlink: 3 overlays", "ovlink: header two",
+               "ov001  0x00000000..0x00000010  units 1  statics 2  named from outside their unit 0",
+               "ov002  0x00000010..0x00000020  units 1",
+               "ov003  0x00000020..0x00000030  units 1",
+               "  ov001 excluded x.c: mwcc asm body"]
+        self.assertEqual(self.ovlink.summary_lines(rep), rep[:5])
+
     def test_image_relocs_skip_the_c_units(self):
         with tempfile.TemporaryDirectory() as tmp:
             al = self._index(Path(tmp), [], [(0x104, 0x200), (0x204, 0x300)], units=[

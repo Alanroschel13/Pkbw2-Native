@@ -126,7 +126,7 @@ Em ordem:
    em `sdk/bw2/`, e as 11 constantes do linker do pokebw2 ("As camadas do Eidos no link parcial e as constantes do
    linker" em `docs/port-bw2.md`). O que falta indefinido é libc e o que está fora do módulo `main` (passo 3).
 3. **Overlays:** as 1225 unidades `ovNNN` via `ovlink.py`. Feito: o índice do pokebw2 no `ovlink.py`. São 261
-   overlays e 1214 unidades, com 39 stubs e 5 unidades asm excluídas (DSProt) ("Os overlays: o índice do pokebw2" em
+   overlays e 1214 unidades, com 148 stubs e 11 unidades asm excluídas (DSProt e o `crypt.c` da DWC) ("Os overlays: o índice do pokebw2" em
    `docs/port-bw2.md`). Falta compilar os overlays no CI (`cmake/overlays.cmake` para o BW2), gerar
    `bw_overlay_table_generated` do config do pokebw2 e linkar os overlays ao módulo.
 4. **APK:** levar o módulo ao `eidos/android/build.py` e publicar o APK do BW2 como artefato do CI.

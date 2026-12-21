@@ -428,7 +428,7 @@ classe `Pokebw2` lê a mesma informação do `config/<versão>/arm9` do pokebw2.
 - As palavras de ponteiro vêm do `relocs.txt` (`kind:load`). As que caem nas seções de uma unidade C ficam de fora,
   porque a tabela compilada já é dado do host. Só ficam as dos `.s` e as de seções sem unidade.
 - Os veneers de interworking do mwldarm (`func_[ovNNN_]XXXXXXXX`) são reconhecidos e resolvidos para o alvo da
-  palavra de carga. Os ARM têm 12 bytes e os Thumb, 2 bytes. Nenhum C os define, e eles não viram stub.
+  palavra de carga. Os ARM têm 12 bytes (`ldr ip`/`bx ip`) ou 8 bytes (`ldr pc, [pc, #-4]`), e os Thumb, 2 bytes. Nenhum C os define, e eles não viram stub.
 - As funções `static` que a unidade define contam como definidas. O pokebw2 deixa quase tudo local ao arquivo.
 - O scan descarta o ramo `#ifdef BUGFIX`, como o boot faz. Sem isso, um `for (...) {` em cada ramo desalinha as chaves
   (`view_upper_screen.c`), e o resto do arquivo some do scan.
@@ -436,19 +436,20 @@ classe `Pokebw2` lê a mesma informação do `config/<versão>/arm9` do pokebw2.
 - Os patches e stand-ins de `stubs/ov/` e `sdk/asm/ov/` são do Black, numerados pelos overlays do Black. No BW2
   ficam desligados, a menos que se passe um diretório próprio.
 
-`--summary` em todos os overlays de `b2_us` (cerca de 12 s):
+`--summary` em todos os overlays de `b2_us` (cerca de 100 s sem cache do scan):
 
 | Medida | Valor |
 |---|---|
 | Overlays com código | 261 (os outros 83 do config não têm função; somam 2656 bytes) |
 | Unidades | 1214 |
-| Funções definidas (exportadas) | 8906 |
-| Funções `static` | 8363 |
-| Stubs | 39 |
+| Funções definidas (exportadas) | 13876 |
+| Funções `static` | 18911 |
+| Stubs | 148 |
 | Declarações implícitas fora dos headers | 1 (`NNS_G3dGlbFlush`) |
-| Unidades excluídas (corpo asm do mwcc) | 5 |
+| Unidades excluídas (corpo asm do mwcc) | 11 |
 
-As unidades excluídas são as do DSProt (`lib/dsprot`, no ov165). Uma `static` citada de fora da unidade
+As unidades excluídas são as do DSProt (`lib/dsprot`: 5 no ov165 e as 5 `*_multi.c` no ov337) e o `crypt.c` da DWC
+(ov189). As funções delas são quase todos os stubs (ov189 69, ov337 41, ov165 34). Uma `static` citada de fora da unidade
 seguiria por um stub e aparece no resumo. Hoje a contagem é 0. A saída do BW1 continua idêntica byte a byte.
 
 ## Mapa das referências do Eidos
