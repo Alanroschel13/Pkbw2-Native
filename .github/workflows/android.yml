@@ -225,3 +225,28 @@ jobs:
           n=$(find ../build/bw2/CMakeFiles/eidos_bw2_overlays.dir -name '*.o' | wc -l)
           echo "overlay objects: $n of $units units"
           test "$n" -eq "$units" || { echo "an overlay unit did not compile"; exit 1; }
+
+      - name: Link the Black 2 overlays with the boot
+        working-directory: eidos
+        run: |
+          # The overlay table (tools/bw2_overlay_table.py), the dispatch's trampolines
+          # and the overlays' objects, linked with the boot into one relocatable object
+          # (cmake/bw2.cmake, eidos_bw2_link; docs/port-bw2.md "O link dos overlays").
+          # ld -r fails on a name two objects define.
+          cmake --build ../build/bw2 --target eidos_bw2_link -j "$(nproc)"
+          obj=../build/bw2/bw2boot/bw2_combined.o
+          grep -c '{ 0x' ../build/bw2/bw2ovl/overlay_table.c | sed 's/^/overlay table function rows: /'
+          nm -u "$obj" | awk '{print $2}' | sort -u > ../build/bw2/undefined.txt
+          n=$(grep -c '' ../build/bw2/undefined.txt)
+          echo "undefined in the combined object: $n"
+          # what the module link still has to give (TWL libraries, BIOS calls, the
+          # platform layer, DSProt): a ceiling, so a cross-overlay name left
+          # unresolved shows up here
+          test "$n" -le 200 || { head -50 ../build/bw2/undefined.txt; exit 1; }
+          # every overlay name the boot reads at its DS address is bound, but DSProt's
+          # (an overlay unit reaches those through pokebw2's DSPROT_CHECKED_CALL macro,
+          # which the scan does not expand; DSProt gets port no-ops of its own)
+          if grep -qxFf <(awk '$1 !~ /^DSProt_/ {print $1}' ../build/bw2/bw2ovl/ovl_boot_data.txt) \
+              ../build/bw2/undefined.txt; then
+            echo "an overlay data name the boot reads is unbound"; exit 1
+          fi
