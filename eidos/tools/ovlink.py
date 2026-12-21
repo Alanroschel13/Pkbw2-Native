@@ -110,6 +110,7 @@ import gametree         # noqa: E402  (pair_members)
 EIDOS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_EXCLUSIONS = os.path.join(EIDOS_ROOT, "tools", "armdata_exclusions.txt")
 DEFAULT_OV_EXCLUSIONS = os.path.join(EIDOS_ROOT, "tools", "ovlink_exclusions.txt")
+DEFAULT_OV_EXCLUSIONS_BW2 = os.path.join(EIDOS_ROOT, "tools", "ovlink_exclusions_bw2.txt")
 
 # A data name below main RAM is bound to its address as a value: the SDK's
 # linker constants (armdata.py's CONST_LIMIT), and the ITCM, whose code the
@@ -1810,6 +1811,8 @@ class Link:
                 self.image = fh.read()
         self.exclusions = armdata.load_exclusions(args.exclusions)
         self.ov_excl = {}
+        if self.al.CONFIG_INDEX and args.ov_exclusions == DEFAULT_OV_EXCLUSIONS:
+            args.ov_exclusions = DEFAULT_OV_EXCLUSIONS_BW2    # Black's list names Black's files
         for line in read_list(args.ov_exclusions):
             parts = line.split(None, 1)
             self.ov_excl[parts[0]] = parts[1] if len(parts) > 1 else "listed"

@@ -1712,6 +1712,12 @@ def main(argv=None) -> int:
     source = _read(src_path)
     if "/src/matched/" in os.path.abspath(src_path).replace("\\", "/"):
         source = native_matched_types(source, src_path)
+    if src_path.replace("\\", "/").endswith("/src/field/script/script_trainer_script.c"):
+        # pokebw2 sizes a file-scope array by a const int, which mwcc folds
+        # and a C compiler does not (a variably modified type at file scope):
+        # the count becomes a constant expression, its uses unchanged.
+        source = _need(source, "const int REBATTLE_TRAINER_COUNT = 12;",
+                       "enum { REBATTLE_TRAINER_COUNT = 12 };")
     if src_path.replace("\\", "/").endswith("/src/game/arm9/tcb_list.c"):
         source = "#include <stddef.h>\n" + source
         source = _need(source, "return (idx << 5) + 0x38;",

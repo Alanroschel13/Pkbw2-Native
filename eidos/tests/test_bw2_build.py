@@ -570,6 +570,22 @@ class OvlinkPokebw2Test(unittest.TestCase):
             # the C's table is compiled host data; the asm unit's word stays
             self.assertEqual(al._image_relocs(5), {0x204: 0x300})
 
+    def test_header_static_inline_declares(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            inc = Path(tmp) / "inc"
+            inc.mkdir()
+            (inc / "g3d.h").write_text(
+                "void NNS_G3dGlbFlushP(void);\n"
+                "static inline void NNS_G3dGlbFlush(void) {\n    NNS_G3dGlbFlushP();\n}\n",
+                encoding="utf-8")
+            unit = Path(tmp) / "u.c"
+            unit.write_text('#include "g3d.h"\nvoid f(void) { NNS_G3dGlbFlush(); }\n',
+                            encoding="utf-8")
+            names = closure.included_declarations(str(unit), (str(inc),))
+            # the unit gets no prototype of its own for either name
+            self.assertIn("NNS_G3dGlbFlush", names)
+            self.assertIn("NNS_G3dGlbFlushP", names)
+
     def test_scan_without_bugfix(self):
         text = ("static void A(int *p) {\n    int i;\n#ifdef BUGFIX\n"
                 "    for (i = 0; i < 4; i++) {\n#else\n    for (i = 0; i <= 4; i++) {\n"

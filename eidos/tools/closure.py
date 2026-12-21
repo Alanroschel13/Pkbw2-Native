@@ -289,7 +289,11 @@ def _header(path):
         except OSError:
             _HEADERS[key] = None
         else:
-            _HEADERS[key] = (frozenset(SourceScan(text).declared),
+            sc = SourceScan(text)
+            # a header's static inline function declares its name too
+            # (pokebw2's nnsys/g3d.h NNS_G3dGlbFlush): a prototype of the
+            # unit's own would conflict with the definition
+            _HEADERS[key] = (frozenset(sc.declared | sc.defined),
                              tuple(INCLUDE_QUOTED.findall(text)),
                              tuple(INCLUDE_ANGLE.findall(text)))
     return _HEADERS[key]
