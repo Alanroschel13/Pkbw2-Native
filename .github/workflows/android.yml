@@ -80,6 +80,7 @@ jobs:
           git -C build/pokebw2 checkout -q FETCH_HEAD
           for version in b2_us w2_us; do
             python3 -I eidos/tools/bw2_manifest.py --root build/pokebw2 --version "$version" --summary
+            python3 -I eidos/tools/bw2_gametree.py --pokebw2 build/pokebw2 --version "$version" --stats
           done
       - name: Map eidos's Black references onto pokebw2
         run: |
