@@ -131,7 +131,25 @@ void *bw_block_alloc(u32 size, u32 align)
     block = payload - BW_BLOCK_HEADER;
 
     memcpy(block - sizeof(base), &base, sizeof(base));
+    /* the requested size, below the base pointer in the guard
+     * (bw_block_size; Black 2's expanded heap reads it, sdk/bw2/expheap_host.c) */
+    memcpy(block - sizeof(base) - sizeof(u32), &size, sizeof(u32));
     return block;
+}
+
+u32 bw_block_size(const void *block)
+{
+    u32 size;
+
+    memcpy(&size, (const unsigned char *)block - sizeof(unsigned char *) - sizeof(u32),
+           sizeof(u32));
+    return size;
+}
+
+void bw_block_set_size(void *block, u32 size)
+{
+    memcpy((unsigned char *)block - sizeof(unsigned char *) - sizeof(u32), &size,
+           sizeof(u32));
 }
 
 void bw_block_free(void *block)

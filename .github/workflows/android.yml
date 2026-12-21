@@ -121,7 +121,9 @@ jobs:
             grep -qx "#define $pair" "$plan/gamespell.h" \
               || { echo "gamespell.h lacks: $pair"; exit 1; }
           done
-          test "${units:-0}" -ge 500 && test "${cuts:-0}" -ge 150 \
+          # cuts: the shims' own definitions (138 since stubs/ and
+          # sdk/aliases.c stopped being shims, docs/port-bw2.md)
+          test "${units:-0}" -ge 500 && test "${cuts:-0}" -ge 120 \
             || { echo "unexpected Black 2 boot plan: units=$units cuts=$cuts"; exit 1; }
       - name: Compile and partially link the Black 2 boot
         working-directory: eidos
@@ -158,6 +160,19 @@ jobs:
             test "$(nm --defined-only "$linked" | awk -v n="$name" '$3 == n' | wc -l)" -eq 1 \
               || { echo "$name defined more than once"; exit 1; }
           done
+          # The expanded heap on host blocks (tools/bw2_boot.py, HEAP_FLOOR):
+          # the two allocation walks and the free come from the port's
+          # stubs/reimpl_ files, never from a boot_link.c stub.
+          support_objects=../build/bw2/CMakeFiles/eidos_bw2_boot_support.dir
+          for pair in reimpl_02060A08:AllocFromHead reimpl_02060ABC:AllocFromTail \
+                      reimpl_02060E30:NNS_FndFreeToExpHeap; do
+            obj=$(find "$support_objects" -name "port_${pair%%:*}.c.o" -print -quit)
+            test -n "$obj" || { echo "no ${pair%%:*} object"; exit 1; }
+            nm --defined-only "$obj" | awk -v n="${pair#*:}" '$3 == n { f = 1 } END { exit !f }' \
+              || { echo "${pair#*:} is not the port's"; exit 1; }
+          done
+          ! grep -qE '"(AllocFromHead|AllocFromTail|NNS_FndFreeToExpHeap|NNS_FndAllocFromExpHeapEx|NNS_FndResizeForMBlockExpHeap|NNS_FndGetSizeForMBlockExpHeap|OS_AllocFromArenaLo|GFL_HeapGetLastResult)"' \
+              ../build/bw2/bw2gen/boot_link.c || { echo "the heap is stubbed"; exit 1; }
           n=$(find ../build/bw2/CMakeFiles/eidos_bw2_boot_game.dir -name '*.o' | wc -l)
           echo "objects: $n"
           test "$n" -ge 500 || { echo "too few Black 2 objects: $n"; exit 1; }

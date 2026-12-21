@@ -118,8 +118,12 @@ Em ordem:
 2. **Restante do link.** Usar `nm -u` para reunir os grupos de SDK e host em lotes pequenos. As
    referências `FS_*`, `OS_*` e os símbolos de overlay são pontos de partida. Integrar a biblioteca
    da plataforma ao alvo do módulo e resolver dependências de `armdata.py`, `ovlink.py` e
-   `sdk/mod_v6.c`, ainda ligados ao layout do BW1. O relatório registra 138 stubs abertos e
-   31 rotinas assembly pendentes. Os dados necessários para executar vêm da ROM local.
+   `sdk/mod_v6.c`, ainda ligados ao layout do BW1. Feito: as fontes do SDK que o boot chama
+   (`eidos/tools/bw2_platform.txt`, sem `sdk/mod_*`) e o heap em blocos do host; os shims do BW2 não incluem
+   mais `stubs/*.c` nem `sdk/aliases.c` ("O SDK do Eidos e o heap no link parcial" em `docs/port-bw2.md`).
+   O relatório registra 109 stubs abertos e 32 rotinas assembly pendentes; o `PXI_InitFifo` segue stub (heurística do `gamespell.py`). Próximos grupos: constantes do
+   linker do BW2, nomes de jogo do BW1 que o SDK chama sem par no BW2 (`FIELDMAP_GetZoneId`,
+   `SAVE_CONTROL_Get`...), um `sdk/bw2/` sem mods para a API `bw_mod_*`, e os subsistemas arm7/lang/g3d_hw/frame. Os dados necessários para executar vêm da ROM local.
 3. **Overlays:** as 1225 unidades `ovNNN` via `ovlink.py`.
 4. **APK:** levar o módulo ao `eidos/android/build.py` e publicar o APK do BW2 como artefato do CI.
 5. **Teste com ROM real:** só o dono tem a ROM. Validar `bw_rom_extract` num cartucho NDSi Enhanced (a região TWL

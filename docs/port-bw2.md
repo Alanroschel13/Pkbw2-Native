@@ -338,6 +338,52 @@ O `sdk/os_interrupt.c` e o `sdk/bw2/os_irq_tables.c` entram no link parcial (`ei
 `EIDOS_FAMILY_BW2`). O CI confere que cada tabela tem uma única definição, a do objeto do shim. No BW1 nada muda: o
 plano do boot e a saída do `armdata.py` saem idênticos.
 
+### O SDK do Eidos e o heap no link parcial
+
+O `eidos_bw2_boot_platform` compila, além da base, as fontes do SDK do Eidos que o boot chama, listadas em
+`eidos/tools/bw2_platform.txt` (uma por linha). A lista saiu de rodadas de `nm -u` sobre o `boot_combined.o`, cada
+nome indefinido levado ao `sdk/*.c` que o define, até não aparecer fonte nova. Ficam de fora a camada de mods
+(`sdk/mod_*`), que traria o sistema de mods inteiro com a semântica do BW1, e o `sdk/langmap.c`, que depende de
+um cabeçalho gerado (`langmap_table.h`).
+
+Os shims do BW2 não incluem mais `stubs/*.c` nem `sdk/aliases.c`. Um shim corta da cópia do pokebw2 a função que
+define, também pelo endereço do BW1 traduzido pelo `bw2_addrmap.tsv`. Os `stubs/reimpl_*` e `stub_*` ocupam
+endereços do Black, e com eles o plano cortava funções reais do BW2 que nada no link substituía: o
+`GFL_HeapFreeCore`, o `GFL_HeapCreateRoot` e o `GFL_TCBEx*`, entre outras, viravam stubs que travam. O `aliases.c`
+só repassa grafias antigas (`sub_02060CA0`) para a definição, que no pokebw2 é da própria unidade; por causa dele
+o `NNS_FndAllocFromExpHeapEx` era cortado. Um stub que o boot compila de fato entra como fonte do port
+(`port_sources.txt`, que o plano também lê como shim).
+
+O heap expandido usa blocos do host, como o boot do BW1 com `EIDOS_HEAP_MATCHED` desligado. O
+`NNS_FndAllocFromExpHeapEx` do pokebw2 arredonda o pedido e chama `AllocFromHead`/`AllocFromTail`, que vêm do
+`stubs/reimpl_02060A08.c` e do `stubs/reimpl_02060ABC.c` (`bw_block_alloc`). O `NNS_FndFreeToExpHeap` vem do
+`stubs/reimpl_02060E30.c` (`bw_block_free`). Os três entram juntos (`HEAP_FLOOR` em `eidos/tools/bw2_boot.py`),
+porque um bloco precisa voltar ao alocador de onde saiu.
+
+O `bootlink.py generate` passou a ler cada fonte do port do BW2 com as grafias do `gamespell.h` aplicadas, como o
+compilador a vê. Antes, o `func_02060A08` do arquivo não contava como definição de `AllocFromHead` e o link ganhava
+um stub duplicado. No BW1 nada muda: o boot dele lê as fontes do port como estão escritas.
+
+O tamanho e o resize de um bloco (`NNS_FndGetSizeForMBlockExpHeap`, `NNS_FndResizeForMBlockExpHeap`, chamados pelo
+`GFL_HeapResizeCore`) vêm do `sdk/bw2/expheap_host.c`. Os do pokebw2 leriam um cabeçalho MBlock que o bloco do host
+não tem e poriam um bloco livre dentro do payload, na lista livre da arena. O `bw_block_alloc` guarda o tamanho pedido
+na guarda do bloco (`bw_block_size`). Reduzir mantém o bloco no lugar, e aumentar falha com 0, como no DS quando o
+bloco seguinte está em uso.
+
+Os shims do BW2 são exatamente as fontes que o link compila (`_bw2_platform_sources` em `cmake/bw2.cmake`, mais
+as fontes do port). Antes, todo `sdk/*.c` contava como shim, e uma fonte fora do link cortava funções que viravam
+stub (`GFL_HeapGetLastResult` pelo `sub_02030524` do `sdk/gx.c`, `MIi_CpuClearFast`...). O alvo da plataforma
+compila com o `gamespell.h` forçado, como as fontes do port, e o `bootlink.py generate` lê os shims com as mesmas
+grafias. Assim, um shim que define `sub_02086788` exporta o `OS_AllocFromArenaLo` que o plano cortou. A varredura
+do `gamespell.py` no BW2 não inclui `tests/` nem `demo/`, que o boot não compila.
+
+Falta o `PXI_InitFifo`. O `sdk/pxi.c` o define como `func_020884A4`, mas o `gamespell.py` decide se um shim
+substitui outra função pelas chamadas do arquivo inteiro, e o `pxi.c` chama outras funções do jogo. Por isso o
+shim mantém a grafia do BW1 e o nome do BW2 continua stub.
+
+O CI confere que as funções do heap são do port e que nenhuma delas é stub no `boot_link.c`. Os stubs abertos
+caíram de 138 para 109.
+
 ## Mapa das referências do Eidos
 
 O Eidos cita funções do Black em três lugares: os arquivos do aletheia listados no `cmake/`, os `stubs/reimpl_<endereço>.c`

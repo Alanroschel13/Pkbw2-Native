@@ -26,7 +26,10 @@ This module writes the same three lists for Black 2, in pokebw2's paths:
                 left out, the name is a link constant again, as it is for
                 Black, and reads the table in the player's own ARM9 image
                 beside SDK_OVERLAY_DIGEST_END;
-  port sources  sdk/boot/*.c, stubs/game_crt0.c and stubs/game_dsi_bw2.c.
+  port sources  sdk/boot/*.c, stubs/game_crt0.c, stubs/game_dsi_bw2.c and
+                the heap floor (HEAP_FLOOR): the expanded heap's two
+                allocation walks and its free on host blocks, as Black's
+                boot takes them where EIDOS_HEAP_MATCHED is off.
 
 The rest of Black's lists is not carried over yet: the stubs/reimpl_ files
 stand in for Black functions under Black's names, the heap and TCBL switches
@@ -62,6 +65,17 @@ REPLACED = {
     # SDK_OVERLAY_DIGEST_END, so both must be link constants (closure.py)
     "lib/nitro/src/fs/fs_overlay_digest.c": None,
 }
+# The expanded heap on host blocks (EIDOS_HEAP_MATCHED=0, the plan's define):
+# pokebw2's own NNS_FndAllocFromExpHeapEx rounds the request and calls
+# AllocFromHead / AllocFromTail, which these give (func_02060A08 and
+# func_02060ABC, spelled so by gamespell.h) from bw_block_alloc;
+# NNS_FndFreeToExpHeap hands the block back to bw_block_free.  The three go
+# together: a block from one allocator must go back to the same one.
+HEAP_FLOOR = [
+    "stubs/reimpl_02060A08.c",
+    "stubs/reimpl_02060ABC.c",
+    "stubs/reimpl_02060E30.c",
+]
 # the module whose units EIDOS_BOOT_ALL_GAME seeds (Black's src/game/arm9)
 ALL_GAME_MODULE = "main"
 
@@ -86,6 +100,7 @@ def replaced(units: list[dict]) -> list[str]:
 def port_sources(eidos: Path) -> list[str]:
     out = sorted(str(p) for p in (eidos / "sdk" / "boot").glob("*.c"))
     out += sorted({str(eidos / p) for p in REPLACED.values() if p is not None})
+    out += [str(eidos / p) for p in HEAP_FLOOR]
     missing = [p for p in out if not Path(p).is_file()]
     if missing:
         raise bw2_manifest.LayoutError("missing port source: " + ", ".join(missing))
