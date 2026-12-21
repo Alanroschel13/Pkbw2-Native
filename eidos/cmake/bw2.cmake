@@ -127,6 +127,12 @@ message(STATUS "EIDOS_BW2: ${_bw2_out}")
 if(NOT _bw2_rc EQUAL 0)
     message(FATAL_ERROR "EIDOS_BW2: tools/bw2_headers.py failed (${_bw2_rc})\n${_bw2_err}")
 endif()
+# Its inputs in the checkout: a change to one re-runs the configure.
+file(GLOB _bw2_header_inputs CONFIGURE_DEPENDS
+    ${POKEBW2_ROOT}/generated/*.txt
+    ${POKEBW2_ROOT}/res/text/system/*.txt
+    ${POKEBW2_ROOT}/res/text/script/*.txt
+    ${POKEBW2_ROOT}/res/field/scripts/*.s)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     ${CMAKE_CURRENT_SOURCE_DIR}/tools/bw2_headers.py)
 
@@ -176,6 +182,13 @@ foreach(src ${_bw2_matched})
 endforeach()
 add_custom_target(eidos_bw2_boot_copies DEPENDS ${_bw2_copies})
 
+# The generate reads the port's own sources (port_sources.txt) and, for the
+# implicit declarations, the headers under pokebw2's include directories
+# (closure.included_declarations): both are its inputs.
+file(STRINGS ${EIDOS_BW2_DIR}/port_sources.txt _bw2_port_sources)
+file(GLOB_RECURSE _bw2_pokebw2_headers CONFIGURE_DEPENDS
+    ${POKEBW2_ROOT}/include/*.h ${POKEBW2_ROOT}/lib/*/include/*.h)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_bw2_port_sources})
 add_custom_command(
     OUTPUT ${_bw2_headers} ${_bw2_gen}/boot_link.c ${_bw2_gen}/boot_link_report.txt
     COMMAND ${_bw2_env} ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/bootlink.py generate
@@ -189,8 +202,10 @@ add_custom_command(
     DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/bootlink.py
             ${CMAKE_CURRENT_SOURCE_DIR}/tools/closure.py
             ${CMAKE_CURRENT_SOURCE_DIR}/tools/ovlink.py
+            ${CMAKE_CURRENT_SOURCE_DIR}/tools/gamecut.py
+            ${CMAKE_CURRENT_SOURCE_DIR}/tools/gametree.py
             ${EIDOS_BW2_DIR}/boot_matched.txt ${EIDOS_GAMESPELL_H}
-            ${_bw2_shims}
+            ${_bw2_shims} ${_bw2_port_sources} ${_bw2_pokebw2_headers}
     COMMENT "Generating the Black 2 boot's link headers"
     VERBATIM)
 
