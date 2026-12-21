@@ -269,8 +269,10 @@ jobs:
           git -C build/pokebw2 checkout -q FETCH_HEAD
           # wasi-sdk, binaryen and wasm2c (pinned and checked by SHA-256)
           python3 -I eidos/tools/fetch_wasm.py
-          # SDL3 for the host program, built from its pinned source
-          python3 -I eidos/tools/fetch_sdl.py --flavor source --build --tag linux-gcc-64
+          # SDL3 for the host program, built from its pinned source; the runner has no
+          # X11 or Wayland headers and the run uses SDL's dummy video driver
+          python3 -I eidos/tools/fetch_sdl.py --flavor source --build --tag linux-gcc-64 \
+            --cmake-arg=-DSDL_UNIX_CONSOLE_BUILD=ON
       - name: Build the Black 2 module
         working-directory: eidos
         run: |
