@@ -43,6 +43,7 @@
 #include "g2d.h"
 #include "arm7/arm7.h"
 #include "arm7/snd.h"
+#include "plat_crash.h"
 
 #if defined(EIDOS_BW2_WINDOW)
 #include <SDL3/SDL.h>
@@ -621,6 +622,37 @@ static void bw2_audio_frame(void)
     bw_snd_render(NULL, n);
 }
 
+/*
+ * A call to a DS code address (sdk/plat_crash.h): the function the build
+ * compiled for it.  An overlay's data keeps the DS addresses of its own
+ * functions when its image is the overlay's file (ov294's
+ * INTRO_PROC_FUNCTIONS, which the new game's process manager calls), and
+ * overlays share windows (ov293's Demo3D_Init is at IntroProc_Init's
+ * address), so the resident overlay's function is the one
+ * (bw_ovl_code_entry).  As engine/boot/run.c's boot_resolve_code.
+ */
+static void *bw2_resolve_code(unsigned int ds_addr, const char **name)
+{
+    const BwDataImage *img = bw_data_installed();
+    BwDataFn fn;
+    u32 i;
+
+    if (img != NULL) {
+        for (i = 0; i < img->func_count; i++) {
+            if (img->funcs[i].addr == ds_addr) {
+                *name = img->funcs[i].name;
+                return (void *)img->funcs[i].fn;
+            }
+        }
+    }
+    fn = bw_ovl_code_entry(ds_addr);
+    if (fn != NULL) {
+        *name = "overlay code";
+        return (void *)fn;
+    }
+    return NULL;
+}
+
 static void bw2_frame(void *user)
 {
     (void)user;
@@ -809,6 +841,7 @@ int main(int argc, char **argv)
 #endif
     /* The overlays load through FS_LoadOverlay like the game's own. */
     bw_ovl_install(&bw_ovl_set_bw2, sizeof(void *) > 4 ? BW_DATA_ALLOW_UNRELOCATED : 0);
+    bw_plat_crash_code_resolver(bw2_resolve_code);
     bw_port_reset();
     /* the ARM7's sound transport finds the ARM9's command lists in the
      * port's sCommandArray (sdk/bw2/snd_bw2.c) */
