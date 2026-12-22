@@ -112,7 +112,14 @@ def main():
 
     genv = dict(os.environ, ANDROID_HOME=sdk, JAVA_HOME=java_home())
     here = os.path.dirname(os.path.abspath(__file__))
-    run([os.path.join(here, "gradlew"), "--no-daemon",
+    # the wrapper, or the Gradle on PATH when the checkout has no wrapper jar
+    # (gradle/wrapper/gradle-wrapper.jar is not in the repository; CI installs
+    # the wrapper's version, gradle/actions/setup-gradle)
+    gradle = os.path.join(here, "gradlew")
+    if not os.path.isfile(os.path.join(here, "gradle", "wrapper", "gradle-wrapper.jar")):
+        gradle = shutil.which("gradle") or sys.exit(
+            "android/build.py: no gradle/wrapper/gradle-wrapper.jar and no gradle on PATH")
+    run([gradle, "--no-daemon",
          "assembleRelease" if a.release else "assembleDebug",
          "-Peidos.sdl=" + sdl, "-Peidos.jniLibs=" + os.path.join(build, "jniLibs")] +
         (["-Peidos.appId=" + a.app_id] if a.app_id else []) +

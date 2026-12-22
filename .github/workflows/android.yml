@@ -348,6 +348,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      # the version of eidos/android/gradle/wrapper/gradle-wrapper.properties
+      # (the repository has no wrapper jar: android/build.py uses this one)
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.12'
       - name: Fetch pokebw2 and the toolchains
         run: |
           git init -q build/pokebw2
