@@ -99,6 +99,8 @@ jobs:
           python3 -I eidos/tools/bw2_portmap.py --eidos eidos --aletheia build/aletheia --pokebw2 build/pokebw2 --summary
           python3 -I eidos/tools/bw2_addrmap.py --aletheia build/aletheia --pokebw2 build/pokebw2 -o build/bw2_addrmap.tsv
           diff -u eidos/tools/bw2_addrmap.tsv build/bw2_addrmap.tsv
+          python3 -I eidos/tools/bw2_addrmap.py --aletheia build/aletheia --pokebw2 build/pokebw2 --version w2_us -o build/bw2_addrmap_w2_us.tsv
+          diff -u eidos/tools/bw2_addrmap_w2_us.tsv build/bw2_addrmap_w2_us.tsv
       - name: Plan the Black 2 boot with eidos's own generators
         working-directory: eidos
         run: |

@@ -148,11 +148,13 @@ static void bw2_window_shot(void)
         return;
     }
     if (getenv("EIDOS_BW2_REGS") != NULL) {
+        /* through the register file (sdk/dsmem.h), not the DS address:
+         * a 64-bit host has no identity map */
         printf("regs: dispcnt %08x/%08x bright %04x/%04x powcnt %04x bg0 %04x vramcnt %08x\n",
-               *(volatile u32 *)0x04000000u, *(volatile u32 *)0x04001000u,
-               *(volatile u16 *)0x0400006Cu, *(volatile u16 *)0x0400106Cu,
-               *(volatile u16 *)0x04000304u, *(volatile u16 *)0x04000008u,
-               *(volatile u32 *)0x04000240u);
+               (unsigned)bw_io_read32(0x04000000u), (unsigned)bw_io_read32(0x04001000u),
+               (unsigned)bw_io_read16(0x0400006Cu), (unsigned)bw_io_read16(0x0400106Cu),
+               (unsigned)bw_io_read16(0x04000304u), (unsigned)bw_io_read16(0x04000008u),
+               (unsigned)bw_io_read32(0x04000240u));
     }
     fprintf(fp, "P6\n256 384\n255\n");
     for (i = 0; i < 256 * 384; i++) {

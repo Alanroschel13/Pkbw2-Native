@@ -36,6 +36,12 @@ if(NOT _bw2_cardi MATCHES "addr:0x([0-9a-fA-F]+)")
     message(FATAL_ERROR "config/${EIDOS_BW2_VERSION}/arm9/symbols.txt has no cardi_common")
 endif()
 set(EIDOS_BW2_CARDI_COMMON 0x${CMAKE_MATCH_1}u)
+# The version's address table (tools/bw2_addrmap.py table_path).
+if(EIDOS_BW2_VERSION STREQUAL "b2_us")
+    set(EIDOS_BW2_ADDRMAP ${CMAKE_CURRENT_SOURCE_DIR}/tools/bw2_addrmap.tsv)
+else()
+    set(EIDOS_BW2_ADDRMAP ${CMAKE_CURRENT_SOURCE_DIR}/tools/bw2_addrmap_${EIDOS_BW2_VERSION}.tsv)
+endif()
 option(EIDOS_BOOT_ALL_GAME "Seed the boot with every unit of the main module" ON)
 
 find_package(Python3 COMPONENTS Interpreter REQUIRED)
@@ -116,7 +122,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     ${CMAKE_CURRENT_SOURCE_DIR}/tools/bw2_boot.py
     ${CMAKE_CURRENT_SOURCE_DIR}/tools/bootlink.py
     ${CMAKE_CURRENT_SOURCE_DIR}/tools/closure.py
-    ${CMAKE_CURRENT_SOURCE_DIR}/tools/bw2_addrmap.tsv
+    ${EIDOS_BW2_ADDRMAP}
     ${CMAKE_CURRENT_SOURCE_DIR}/tools/gamecut.py
     ${_bw2_shims} ${_bw2_inline} ${_bw2_available_asm})
 # The port's spellings of game functions are Black's (stubs/reimpl_*, the
@@ -287,7 +293,7 @@ add_custom_command(
             ${CMAKE_CURRENT_SOURCE_DIR}/tools/gametree.py
             ${EIDOS_BW2_DIR}/boot_matched.txt ${EIDOS_GAMESPELL_H}
             ${EIDOS_BW2_DIR}/boot_asm_subst.txt ${EIDOS_BW2_DIR}/boot_asm.txt
-            ${CMAKE_CURRENT_SOURCE_DIR}/tools/bw2_addrmap.tsv
+            ${EIDOS_BW2_ADDRMAP}
             ${_bw2_shims} ${_bw2_support_sources} ${_bw2_pokebw2_headers}
     COMMENT "Generating the Black 2 boot's link headers"
     VERBATIM)
