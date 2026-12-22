@@ -68,6 +68,8 @@ engine/g2d/resources.c
 sdk/cp.c
 sdk/bw2/port_reset_bw2.c
 sdk/bw2/game_off.c
+sdk/bw2/dsprot_bw2.c
+sdk/armint.c
 sdk/bw2/asm_bw2.c
 sdk/bw2/pxi_bw2.c
 sdk/bw2/snd_bw2.c

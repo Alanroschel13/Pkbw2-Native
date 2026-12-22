@@ -36,6 +36,29 @@ if(NOT _bw2_cardi MATCHES "addr:0x([0-9a-fA-F]+)")
     message(FATAL_ERROR "config/${EIDOS_BW2_VERSION}/arm9/symbols.txt has no cardi_common")
 endif()
 set(EIDOS_BW2_CARDI_COMMON 0x${CMAKE_MATCH_1}u)
+# DS Protect's pair of game callbacks in overlay 337 (sdk/bw2/dsprot_bw2.c
+# swaps them for handles while it runs the overlay's code).
+foreach(_sym Callbacks)
+    file(STRINGS ${POKEBW2_ROOT}/config/${EIDOS_BW2_VERSION}/arm9/overlays/ov337/symbols.txt _bw2_dsp
+         REGEX "^DSProt_${_sym} ")
+    if(NOT _bw2_dsp MATCHES "addr:0x([0-9a-fA-F]+)")
+        message(FATAL_ERROR "config/${EIDOS_BW2_VERSION}/arm9/overlays/ov337/symbols.txt has no DSProt_${_sym}")
+    endif()
+    string(TOUPPER ${_sym} _up)
+    set(EIDOS_BW2_DSPROT_${_up} 0x${CMAKE_MATCH_1}u)
+endforeach()
+# The ARM9 functions DS Protect calls, which sdk/bw2/dsprot_bw2.c answers
+# with the port's own: their addresses in this version.
+set(EIDOS_BW2_DSPROT_BRIDGES)
+foreach(_fn OS_GetLockID OS_ReleaseLockID OS_GetMacAddress OS_GetOwnerInfo
+        CARD_LockRom CARD_UnlockRom CARD_GetRomHeader CARDi_ReadRom)
+    file(STRINGS ${POKEBW2_ROOT}/config/${EIDOS_BW2_VERSION}/arm9/symbols.txt _bw2_dsp
+         REGEX "^${_fn} ")
+    if(NOT _bw2_dsp MATCHES "addr:0x([0-9a-fA-F]+)")
+        message(FATAL_ERROR "config/${EIDOS_BW2_VERSION}/arm9/symbols.txt has no ${_fn}")
+    endif()
+    list(APPEND EIDOS_BW2_DSPROT_BRIDGES EIDOS_BW2_ADDR_${_fn}=0x${CMAKE_MATCH_1}u)
+endforeach()
 # The version's address table (tools/bw2_addrmap.py table_path).
 if(EIDOS_BW2_VERSION STREQUAL "b2_us")
     set(EIDOS_BW2_ADDRMAP ${CMAKE_CURRENT_SOURCE_DIR}/tools/bw2_addrmap.tsv)
@@ -380,7 +403,9 @@ if((CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_SYSTEM_NAME STREQUAL "WASI")
     # Without it no driver ran the lists, finishCommandTag never moved, and
     # SND_WaitForCommandProc waited for good (the logo demo's BGM stop).
     target_compile_definitions(eidos_bw2_boot_platform PRIVATE _DEFAULT_SOURCE EIDOS_FAMILY_BW2
-        BW_ARM7_SND_DRIVER=1)
+        BW_ARM7_SND_DRIVER=1
+        EIDOS_BW2_DSPROT_CALLBACKS=${EIDOS_BW2_DSPROT_CALLBACKS}
+        ${EIDOS_BW2_DSPROT_BRIDGES})
     # Black's spellings of game functions take their Black 2 names here too
     # (the port wrappers force the same header in): the plan cuts the unit's
     # function by the shim's address, so the shim must export that name.
@@ -429,6 +454,7 @@ if(EIDOS_BW2_OVERLAYS)
                 --aletheia-root ${POKEBW2_ROOT} --overlays ALL
                 --link-sources ${_bw2_ovl}/link_sources.txt
                 --set-name bw2 --out-dir ${_bw2_ovl}
+                --port-ov-dir ${CMAKE_CURRENT_SOURCE_DIR}/stubs/ov_bw2
                 --define EIDOS_HEAP_MATCHED=0
         RESULT_VARIABLE _rc OUTPUT_VARIABLE _out ERROR_VARIABLE _err)
     if(NOT _rc EQUAL 0)

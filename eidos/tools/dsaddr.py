@@ -1718,6 +1718,20 @@ def main(argv=None) -> int:
         # the count becomes a constant expression, its uses unchanged.
         source = _need(source, "const int REBATTLE_TRAINER_COUNT = 12;",
                        "enum { REBATTLE_TRAINER_COUNT = 12 };")
+    if re.search(r'^[ \t]*#[ \t]*include[ \t]*"dsprot/dsprot\.h"', source, re.M):
+        # pokebw2's DS Protect callers checksum a stub's code through the
+        # function's address.  In the port that address is a host function,
+        # so the loops read the stub's bytes in its overlay window instead
+        # (sdk/bw2/dsprot_port.h, sdk/bw2/dsprot_bw2.c).
+        source = re.sub(r'^([ \t]*#[ \t]*include[ \t]*"dsprot/dsprot\.h"[^\n]*)$',
+                        r'\1\n#include "bw2/dsprot_port.h"', source, count=1, flags=re.M)
+        source = re.sub(r"\(\s*const\s+u32\s*\*\s*\)\s*(DSProt_\w+)",
+                        r'(const u32 *)bw2_dsprot_code("\1")', source)
+        # The loop shifts by 37 down to 1.  The ARM's register shifts give 0
+        # from 32 up, C's (and wasm's) take the count modulo 32, so the
+        # shifts go through sdk/bw2/dsprot_port.h's ARM spellings.
+        source = re.sub(r"\(\*code >> (\w+)\) \| \(\*code << \(32 - \1\)\)",
+                        r"(bw2_arm_lsr(*code, \1) | bw2_arm_lsl(*code, 32 - \1))", source)
     if src_path.replace("\\", "/").endswith("/src/game/arm9/tcb_list.c"):
         source = "#include <stddef.h>\n" + source
         source = _need(source, "return (idx << 5) + 0x38;",
