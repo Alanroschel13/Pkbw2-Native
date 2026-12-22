@@ -31,7 +31,10 @@ android {
     namespace = "org.projectholon.eidos"
     compileSdkVersion 35
     defaultConfig {
-        applicationId "org.projectholon.eidos"
+        // another game's build installs beside eidos rather than over it
+        // (android/build.py --app-id, --app-name: the Black 2 / White 2 one)
+        applicationId(project.findProperty('eidos.appId') ?: "org.projectholon.eidos")
+        resValue "string", "app_name", (project.findProperty('eidos.appName') ?: "eidos")
         minSdkVersion 26
         targetSdkVersion 35
         // the game's version (project(eidos VERSION x.y.z) of the top-level

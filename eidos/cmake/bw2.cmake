@@ -567,6 +567,12 @@ if(EIDOS_BW2_OVERLAYS)
             EXTERNAL_OBJECT TRUE GENERATED TRUE)
         add_executable(eidos_bw2_boot
             ${CMAKE_CURRENT_SOURCE_DIR}/engine/boot_bw2/main.c ${_bw2_all_output})
+        # the version's cartridge: the install on a phone takes no other
+        if(EIDOS_BW2_VERSION MATCHES "^w2")
+            target_compile_definitions(eidos_bw2_boot PRIVATE EIDOS_BW2_GAMECODE="IRDO" EIDOS_BW2_IS_WHITE2)
+        else()
+            target_compile_definitions(eidos_bw2_boot PRIVATE EIDOS_BW2_GAMECODE="IREO")
+        endif()
         add_dependencies(eidos_bw2_boot eidos_bw2_link)
         set_target_properties(eidos_bw2_boot PROPERTIES C_STANDARD 11 C_EXTENSIONS ON)
         target_compile_definitions(eidos_bw2_boot PRIVATE _DEFAULT_SOURCE EIDOS_FAMILY_BW2)
@@ -578,6 +584,17 @@ if(EIDOS_BW2_OVERLAYS)
         include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/sdl3.cmake)
         if(EIDOS_SDL_FOUND)
             target_compile_definitions(eidos_bw2_boot PRIVATE EIDOS_BW2_WINDOW)
+            # the buttons on a phone and the install from the player's ROM
+            # (the installer's own sources, as eidos_extract compiles them)
+            target_sources(eidos_bw2_boot PRIVATE
+                ${CMAKE_CURRENT_SOURCE_DIR}/engine/boot_bw2/pad.c
+                ${CMAKE_CURRENT_SOURCE_DIR}/install/ndsrom.c
+                ${CMAKE_CURRENT_SOURCE_DIR}/install/fsutil.c
+                ${CMAKE_CURRENT_SOURCE_DIR}/install/blz.c
+                ${CMAKE_CURRENT_SOURCE_DIR}/install/sha1.c
+                ${CMAKE_CURRENT_SOURCE_DIR}/install/picker.c)
+            target_include_directories(eidos_bw2_boot PRIVATE
+                ${CMAKE_CURRENT_SOURCE_DIR}/install ${CMAKE_CURRENT_SOURCE_DIR}/engine/boot_bw2)
             target_link_libraries(eidos_bw2_boot PRIVATE eidos_sdl3)
         endif()
         if(CMAKE_SYSTEM_NAME STREQUAL "WASI")

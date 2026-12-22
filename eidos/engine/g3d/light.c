@@ -156,7 +156,10 @@ u16 g3d_light_normal(const G3dLight *l, const G3dMtx *vec, u32 param,
         if (l->use_table) {
             s64 idx = sh >> 5;
 
-            if (idx > 127) {
+            /* sh was not negative before it was squared: a negative
+             * index is a square that overflowed, past the table's end
+             * (a vector far from unit length, as BW2's opening sends) */
+            if (idx > 127 || idx < 0) {
                 idx = 127;
             }
             sh = (s64)l->shine[idx] << 4;

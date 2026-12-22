@@ -631,6 +631,20 @@ demo do logo. O que foi preciso para chegar lá:
   `sCommandArray`, mas o do pokebw2 é um `static` compilado. Por isso `sdk/bw2/snd_bw2.c` define o array (o corte
   passa a aceitar um estático que um shim define, `gamecut.data_definitions(statics=True)`) e liga o pool a ele.
   Sem isso, a demo do logo travava no `SND_WaitForCommandProc`.
+- **Tela de título:** a abertura fica branca até alguém apertar um botão. Com START e A (`EIDOS_BW2_INPUT`, abaixo)
+  o White 2 chega à tela de título, com o logo em cima e o Kyurem em 3D embaixo. Antes, uma leitura fora do limite
+  em `g3d_light_normal` (engine/g3d/light.c) derrubava o host: o quadrado do brilho especular estourava, e o índice
+  negativo da tabela de brilho agora satura em 127.
+- **Toques programados:** `EIDOS_BW2_INPUT="1300 press START 6;1450 press A 6"` é o script do `sdk/input.h`, com
+  `;` entre as linhas, para uma execução sem ninguém nas teclas.
+- **No celular:** sem raiz de dados, ou com as opções que o host do Android passa, o runner procura a extração do
+  jogador em `<EIDOS_HOME>/extract-bw2`. Na primeira vez, abre o seletor de arquivos do sistema para a ROM, confere
+  o código do cartucho da versão compilada (IRDO no White 2, IREO no Black 2) e extrai de forma atômica
+  (`install/`). Numa janela em retrato, os botões do DS ficam na tela, abaixo das duas telas
+  (`engine/boot_bw2/pad.c`, testado em `tests/test_bw2_pad.py`). Um dedo na tela de baixo é a caneta.
+- **APK:** o job `bw2-apk` do CI compila o módulo do White 2 e roda
+  `android/build.py --app-id org.projectholon.eidos.w2 --app-name "eidos White 2"`, que instala ao lado do eidos
+  do BW1. O artefato é `eidos-white2-debug`. Ele não leva dados do jogo: a ROM é do jogador.
 - **Captura sem janela:** `EIDOS_BW2_SHOT=<arquivo.ppm>` grava as duas telas no último frame de uma execução com
   limite. `EIDOS_BW2_REGS=1` imprime DISPCNT, brilho mestre, POWCNT e VRAMCNT nesse momento.
 
