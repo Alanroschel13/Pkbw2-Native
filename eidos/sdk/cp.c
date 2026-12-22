@@ -128,6 +128,12 @@ static void access_hook(u32 addr, int sync)
         square_root();
 }
 
+/* The wasm32 build's host runs this after every store of the game's to the
+ * unit's operands (tools/wasm2c_patch.py): there the game's I/O registers
+ * are plain linear memory, and no translation reaches access_hook. */
+#if defined(__wasm__)
+__attribute__((export_name("bw_cp_update")))
+#endif
 void bw_cp_update(void)
 {
     divide();

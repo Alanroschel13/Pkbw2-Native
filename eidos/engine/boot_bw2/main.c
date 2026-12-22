@@ -364,6 +364,26 @@ static void bw2_log_regs(FILE *out)
             (unsigned)bw_io_read16(0x0400000Cu), (unsigned)bw_io_read16(0x0400000Eu),
             (unsigned)bw_io_read16(0x04000050u), (unsigned)bw_io_read16(0x04000054u),
             (unsigned)g_unsupported[0], (unsigned)g_unsupported[1]);
+    {
+        const BwArm7TpState *tp = bw_arm7_tp_state();
+        BwInputState in;
+
+        bw_input_current(&in);
+        fprintf(out, "tp: auto %d freq %u words %u requests %u samples %u dropped %u"
+                " toque %d (%d,%d)\n", tp->auto_on, (unsigned)tp->frequence,
+                (unsigned)tp->words, (unsigned)tp->requests, (unsigned)tp->samples,
+                (unsigned)tp->dropped, in.touch, in.touch_x, in.touch_y);
+        {
+            const u8 *c = (const u8 *)bw_ds_ptr(0x02FFFCD8u);
+            BwArm7TpCalibration k;
+
+            bw_arm7_tp_calibration(&k);
+            fprintf(out, "tp: calibracao RAM %u,%u->%u,%u %u,%u->%u,%u; painel %d,%d->%d,%d\n",
+                    (unsigned)(c[0] | c[1] << 8), (unsigned)(c[2] | c[3] << 8), c[4], c[5],
+                    (unsigned)(c[6] | c[7] << 8), (unsigned)(c[8] | c[9] << 8), c[10], c[11],
+                    (int)k.raw_x1, (int)k.raw_y1, (int)k.dx1, (int)k.dy1);
+        }
+    }
 }
 
 /* ------------------------------------------------------------------ */

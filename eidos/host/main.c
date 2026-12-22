@@ -275,6 +275,23 @@ u32 host_code_index(u32 x)
     return r;
 }
 
+/* A store of the game's to the divider and square-root unit's operands
+ * (tools/wasm2c_patch.py): the module computes the unit, so the result
+ * registers hold the answer when the game reads them.  The unit's own
+ * stores (the result, DIVCNT's divide-by-zero bit) come back here, and are
+ * let through. */
+void host_cp_store(void)
+{
+    static int busy;
+
+    if (busy) {
+        return;
+    }
+    busy = 1;
+    w2c_game_bw_cp_update(host_instance());
+    busy = 0;
+}
+
 /* The platform's folders (sdk/wasm_host.h's os_path): the same functions
  * a native build calls, compiled here for the platform. */
 u32 w2c_eidos_os_path(struct w2c_eidos *e, u32 kind, u32 out, u32 n)
