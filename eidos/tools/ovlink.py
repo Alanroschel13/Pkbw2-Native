@@ -2991,6 +2991,29 @@ class Link:
                     best = (n, a, size)
         return best
 
+    def _other_overlay_object(self, st, n, a):
+        """(own name, address, 0) when another overlay of the build defines
+        the datum `n` at `a` in its C, else None.
+
+        pokebw2: a table one overlay names and another defines (ov012's
+        event_3d_demo.c queues ov293's gDemo3DProcFunctions) is a host
+        object in the defining overlay, and that overlay's own code reads
+        it there.  Bound to the DS address instead, the reader got the raw
+        words of the window: DS addresses of static functions, which no
+        entry table resolves.  Bound to the object, every overlay reads the
+        one table, with host function pointers."""
+        for w in self.al.windows(a):
+            st2 = self.state.get(w)
+            if st2 is None or st2 is st or not st2.ov.owns(a):
+                continue
+            u = getattr(st2, "defs", {}).get(n)
+            if u is None or n in u.scan.func_defs or n in u.private:
+                continue
+            if (a, st2.ov.tag) not in self.al.sdk_by_name.get(n, ()):
+                continue
+            return (self.own(st2, n), a, 0)
+        return None
+
     def _data(self, st):
         ov = st.ov
         conflicts = set()
@@ -3012,11 +3035,16 @@ class Link:
                 st.renames[n] = self.own(st, n)
                 st.objects[n] = e
                 continue
+            other = (self._other_overlay_object(st, n, a)
+                     if a >= CONST_LIMIT and port is None and self.al.CONFIG_INDEX else None)
             if a < CONST_LIMIT:
                 e["bind"] = "CONST"
             elif port is not None:
                 e["bind"] = "HOST"
                 e["host"] = port
+            elif other is not None:
+                e["bind"] = "HOST"
+                e["host"] = other
             else:
                 e["bind"] = "DS"
             e["size"] = 0

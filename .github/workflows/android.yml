@@ -76,6 +76,12 @@ jobs:
           mkdir -p ../build/bw2-asm
           cc -std=c99 -Wall -Wextra -Werror tests/test_bw2_asm.c sdk/bw2/asm_bw2.c -o ../build/bw2-asm/test_bw2_asm
           ../build/bw2-asm/test_bw2_asm
+      - name: Test the ARM interpreter DS Protect runs on
+        working-directory: eidos
+        run: |
+          mkdir -p ../build/armint
+          cc -std=c99 -Wall -Wextra -Werror -Isdk tests/test_armint.c sdk/armint.c -o ../build/armint/test_armint
+          ../build/armint/test_armint
       - name: Test the pokebw2 layout reader and the port map
         working-directory: eidos
         run: |
