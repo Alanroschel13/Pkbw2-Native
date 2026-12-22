@@ -303,11 +303,8 @@ def black2_readers(root, version):
     import bw2_portmap
     import closure
     from pathlib import Path
-    if version != bw2_addrmap.TABLE_VERSION:
-        raise SystemExit("gamespell.py: tools/bw2_addrmap.tsv is for %s, not %s"
-                         % (bw2_addrmap.TABLE_VERSION, version))
     here = Path(os.path.dirname(os.path.abspath(__file__)))
-    table = bw2_addrmap.read_table(here / "bw2_addrmap.tsv")
+    table = bw2_addrmap.read_table(bw2_addrmap.table_path(version))
     native = closure.pokebw2_addr_names(root, version)
 
     def addr_of(name):
@@ -367,7 +364,8 @@ def fingerprint(root, dirs):
     if gametree.is_pokebw2(root):
         h.update(("version=%s" % os.environ.get("EIDOS_BW2_VERSION", "b2_us")).encode("ascii"))
     for path in (EXTRA_FILE, os.path.abspath(__file__),
-                 os.path.join(here, "bw2_addrmap.tsv"), os.path.join(here, "bw2_names.tsv"),
+                 os.path.join(here, "bw2_addrmap.tsv"), os.path.join(here, "bw2_addrmap_w2_us.tsv"),
+                 os.path.join(here, "bw2_names.tsv"),
                  os.path.join(here, "bw2_addrmap.py"), os.path.join(here, "bw2_portmap.py"),
                  os.path.join(here, "bw2_manifest.py"), os.path.join(here, "bw2_gametree.py"),
                  os.path.join(here, "bw2_platform.txt"),

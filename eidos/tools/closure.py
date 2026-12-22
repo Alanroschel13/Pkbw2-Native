@@ -716,11 +716,7 @@ class Index:
         if self.include_dirs is not None:
             import bw2_addrmap
             version = os.environ.get("EIDOS_BW2_VERSION", "b2_us")
-            if version != bw2_addrmap.TABLE_VERSION:
-                raise SystemExit("closure: tools/bw2_addrmap.tsv is for %s, not %s"
-                                 % (bw2_addrmap.TABLE_VERSION, version))
-            self.addr_map = bw2_addrmap.read_table(
-                os.path.join(os.path.dirname(os.path.abspath(__file__)), "bw2_addrmap.tsv"))
+            self.addr_map = bw2_addrmap.read_table(bw2_addrmap.table_path(version))
             self.native_addr_names = pokebw2_addr_names(ROOT, version)
             self.link_constants = pokebw2_link_constants(ROOT, version)
             for name, value in self.link_constants.items():

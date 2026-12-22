@@ -47,6 +47,11 @@ class ListsTest(unittest.TestCase):
             self.assertIn(str(EIDOS / "stubs" / name), sources)
         # a unit left out with no stand-in adds no port source
         self.assertFalse(any("overlay_digest" in s for s in sources))
+        # sdk/boot/ shims over aletheia splits or Black's addresses stay out:
+        # pokebw2 has those units whole
+        for name in bw2_boot.NOT_FOR_BLACK2:
+            self.assertNotIn(str(EIDOS / "sdk" / "boot" / name), sources)
+        self.assertIn(str(EIDOS / "sdk" / "boot" / "card_state.c"), sources)
 
     def test_write_lists(self):
         with tempfile.TemporaryDirectory() as tmp:

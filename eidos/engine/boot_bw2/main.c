@@ -24,6 +24,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "port.h"
 #include "dsmem.h"
@@ -35,6 +36,7 @@
 #include "hw3d.h"
 #include "input.h"
 #include "g2d.h"
+#include "arm7/arm7.h"
 
 #if defined(EIDOS_BW2_WINDOW)
 #include <SDL3/SDL.h>
@@ -134,14 +136,83 @@ static void bw2_window_present(void)
     }
     g_next_ms = (g_next_ms > now ? g_next_ms : now) + 16;
 }
+/* EIDOS_BW2_SHOT=<file.ppm>: the two screens of the last frame, for a run
+ * that ends at its frame limit (a check without looking at the window) */
+static void bw2_window_shot(void)
+{
+    const char *path = getenv("EIDOS_BW2_SHOT");
+    FILE *fp;
+    int i;
+
+    if (path == NULL || (fp = fopen(path, "wb")) == NULL) {
+        return;
+    }
+    if (getenv("EIDOS_BW2_REGS") != NULL) {
+        printf("regs: dispcnt %08x/%08x bright %04x/%04x powcnt %04x bg0 %04x vramcnt %08x\n",
+               *(volatile u32 *)0x04000000u, *(volatile u32 *)0x04001000u,
+               *(volatile u16 *)0x0400006Cu, *(volatile u16 *)0x0400106Cu,
+               *(volatile u16 *)0x04000304u, *(volatile u16 *)0x04000008u,
+               *(volatile u32 *)0x04000240u);
+    }
+    fprintf(fp, "P6\n256 384\n255\n");
+    for (i = 0; i < 256 * 384; i++) {
+        fputc(g_screens[i * 4], fp);
+        fputc(g_screens[i * 4 + 1], fp);
+        fputc(g_screens[i * 4 + 2], fp);
+    }
+    fclose(fp);
+}
 #else
 static u64 g_limit = 600;
 #endif
 
 /* OS_Halt's hook: one frame passes, and the run ends at its limit. */
+/* DS I/O registers the frame keeps as the hardware does (engine/boot/boot.h
+ * has the same for Black): DISPSTAT's vblank flag and request, VCOUNT. */
+#define BW2_REG_DISPSTAT       0x04000004u
+#define BW2_REG_VCOUNT         0x04000006u
+#define BW2_DISPSTAT_VBLANK    0x0001u
+#define BW2_DISPSTAT_VBLANK_IRQ 0x0008u
+#define BW2_VCOUNT_VBLANK_LINE 192u
+
+static u16 bw2_io16(u32 addr)
+{
+    u16 v;
+
+    memcpy(&v, (const void *)bw_io(addr), 2);
+    return v;
+}
+
+static void bw2_io16_set(u32 addr, u16 v)
+{
+    memcpy((void *)bw_io(addr), &v, 2);
+}
+
+/* The hardware's half of vblank, as engine/boot/shots.c's boot_vblank: the
+ * ARM7 counts it in its shared word, DISPSTAT's flag goes up, and the
+ * interrupt is requested when DISPSTAT asks for it (GX_VBlankIntr).  Without
+ * it the game's main loop waited in OS_WaitIrq for good after its first
+ * pass, and nothing was ever drawn. */
+static void bw2_vblank(void *user)
+{
+    u16 dispstat = bw2_io16(BW2_REG_DISPSTAT);
+
+    (void)user;
+    bw_arm7_vblank();
+    bw2_io16_set(BW2_REG_DISPSTAT, (u16)(dispstat | BW2_DISPSTAT_VBLANK));
+    bw2_io16_set(BW2_REG_VCOUNT, BW2_VCOUNT_VBLANK_LINE);
+    bw_io_sync();
+    if (dispstat & BW2_DISPSTAT_VBLANK_IRQ) {
+        bw_os_raise_irq(OS_IE_V_BLANK);
+    }
+}
+
 static void bw2_frame(void *user)
 {
     (void)user;
+    /* line 0 of the next frame: the vblank flag drops */
+    bw2_io16_set(BW2_REG_DISPSTAT, (u16)(bw2_io16(BW2_REG_DISPSTAT) & ~BW2_DISPSTAT_VBLANK));
+    bw2_io16_set(BW2_REG_VCOUNT, 0);
 #if defined(EIDOS_BW2_WINDOW)
     bw2_window_input();
 #endif
@@ -151,6 +222,9 @@ static void bw2_frame(void *user)
     bw2_window_present();
 #endif
     if (g_limit != 0 && eidos_frame_count(&g_loop) >= g_limit) {
+#if defined(EIDOS_BW2_WINDOW)
+        bw2_window_shot();
+#endif
         printf("eidos_bw2_boot: %llu frames\n", (unsigned long long)g_limit);
         fflush(stdout);
         exit(0);
@@ -180,6 +254,7 @@ int main(int argc, char **argv)
     bw_input_reset();
     g3d_hw_reset();
     bw_boot_link_init();
+    hooks.vblank = bw2_vblank;
     eidos_frame_init(&g_loop, &hooks, g_top, g_bottom);
     eidos_frame_set_current(&g_loop);
     bw_os_set_halt_hook(bw2_frame, NULL);

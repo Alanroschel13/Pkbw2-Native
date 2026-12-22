@@ -133,7 +133,7 @@ class BuildOnPokebw2Test(unittest.TestCase):
         _addr_of, old = gamespell.black2_readers(str(self.root), "b2_us")
         self.assertEqual(old["TCBL_PopFreeTask"], 0x02004190)
         with self.assertRaises(SystemExit):
-            gamespell.black2_readers(str(self.root), "w2_us")
+            gamespell.black2_readers(str(self.root), "b2_jp")
 
     def test_gamespell_port_copy_takes_the_black2_name(self):
         # the port's copy of Black's func_02099999 is Victim's, Black 2's name
@@ -184,12 +184,16 @@ class BuildOnPokebw2Test(unittest.TestCase):
                          {"src/game/arm9/crt0.c"})
 
     def test_table_version(self):
-        os.environ["EIDOS_BW2_VERSION"] = "w2_us"
+        # a version with no committed address table is refused; each version
+        # has its own (bw2_addrmap.table_path)
+        os.environ["EIDOS_BW2_VERSION"] = "b2_jp"
         try:
             with self.assertRaises(SystemExit):
                 closure.Index()
         finally:
             del os.environ["EIDOS_BW2_VERSION"]
+        self.assertEqual(bw2_addrmap.table_path("b2_us").name, "bw2_addrmap.tsv")
+        self.assertEqual(bw2_addrmap.table_path("w2_us").name, "bw2_addrmap_w2_us.tsv")
 
     def test_no_match_by_a_coinciding_address(self):
         self.assertEqual(bootlink.defined_addr(self.idx, "src/c.c", "Victim"), 0x02004100)

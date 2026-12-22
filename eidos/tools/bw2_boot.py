@@ -97,8 +97,23 @@ def replaced(units: list[dict]) -> list[str]:
     return sorted(REPLACED)
 
 
+# sdk/boot/ shims Black 2 does without: each answers an aletheia split or a
+# static, where pokebw2 has the whole unit in C, and some reach Black's own
+# addresses, which are other data in Black 2.
+#   dwc_memfunc.c  one table over aletheia's three split views; pokebw2's unit
+#                  is whole, and its setter is DWC_SetMemFunc (not Black's
+#                  DWCi_SetMemFunc), which the shim does not define: the
+#                  unit's setter filled its own table and the shim's
+#                  DWC_AllocEx called a null allocator (GFL_NetBoot).
+#   gx.c           the GX_ResetBankFor* family over Black's gGXState fields
+#                  (0x02150E4E...) and Black's static resetBankForX_, a stub
+#                  in Black 2 (the boot screens stopped there).
+#   os.c           OS_InitException over Black's exception bss (0x02151290).
+NOT_FOR_BLACK2 = frozenset({"dwc_memfunc.c", "gx.c", "os.c"})
+
+
 def port_sources(eidos: Path) -> list[str]:
-    out = sorted(str(p) for p in (eidos / "sdk" / "boot").glob("*.c"))
+    out = sorted(str(p) for p in (eidos / "sdk" / "boot").glob("*.c") if p.name not in NOT_FOR_BLACK2)
     out += sorted({str(eidos / p) for p in REPLACED.values() if p is not None})
     out += [str(eidos / p) for p in HEAP_FLOOR]
     missing = [p for p in out if not Path(p).is_file()]

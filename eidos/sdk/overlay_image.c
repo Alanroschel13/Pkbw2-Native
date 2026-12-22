@@ -527,15 +527,24 @@ static void load_panic(const BwOverlayDesc *d, const char *step)
  * unloaded overlay's objects stay registered until the next load, over
  * bytes nothing else has claimed yet, as the window keeps them on the DS.
  */
-static void withdraw_passed(u32 id)
+static void withdraw_passed(const BwOverlayDesc *d)
 {
+    u32 lo = d->ram_address;
+    u32 hi = d->ram_address + d->ram_size + d->bss_size;
     u32 i;
 
     for (i = 0; i < g_set->count; i++) {
         const BwOvlImage *o = g_set->images[i];
 
-        if (o != NULL && (o->id == id || !bw_overlay_is_loaded(o->id))) {
+        if (o == NULL) {
+            continue;
+        }
+        if (o->id == d->id || !bw_overlay_is_loaded(o->id)) {
             bw_data_withdraw(o->data);
+        } else {
+            /* a resident overlay's objects at addresses of the window this
+             * load takes (another overlay's names it keeps a copy of) */
+            bw_data_withdraw_range(o->data, lo, hi);
         }
     }
 }
@@ -552,7 +561,7 @@ static void provider_load(const BwOverlayDesc *d)
     if (img == NULL) {
         return;
     }
-    withdraw_passed(d->id);
+    withdraw_passed(d);
     /* The stored code words of this overlay's last load, and of the
      * overlays that are no longer resident, go away with their data: the
      * window holds this overlay's bytes now. */

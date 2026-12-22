@@ -590,10 +590,43 @@ combinado (boot e overlays).
   aparecem empilhadas (composição do `g2d_hw_render_dsmem`).
   - Teclado: setas; Z = A, X = B, A = Y, S = X; Q = L, W = R; Enter = START; Shift direito = SELECT.
   - Clique ou toque na tela de baixo é a caneta.
-- **Até onde chega:** com uma raiz de dados vazia, o boot roda o `SystemInit` inteiro (OS, PXI e o ARM7 de
-  mentira, o gerenciador de energia, os heaps). Ele para no `FS_LoadOverlay` do overlay 12, cuja imagem vem da
-  ROM do jogador. O job `bw2-module` do CI confere exatamente essa parada. O próximo passo é a instalação do BW2
-  (escolher a ROM e extrair `extract/` com os overlays), que o `install/` do BW1 faz para o Black.
+- **Até onde chega sem dados:** com uma raiz de dados vazia, o boot roda o `SystemInit` inteiro (OS, PXI e o ARM7
+  de mentira, o gerenciador de energia, os heaps). Ele para no `FS_LoadOverlay` do overlay 12, cuja imagem vem da
+  ROM do jogador. O job `bw2-module` do CI confere exatamente essa parada.
+
+### Com a ROM: o White 2 até a tela de copyright
+
+A extração é a do BW1: `eidos_extract` compilado com `EIDOS_FAMILY_BW2` reconhece o White 2 (`IRDO`) e o Black 2
+(`IREO`) pelo SHA-1 e gera `extract/`, com `data/`, os overlays e o ARM9 descomprimido. O runner recebe
+`extract/data`. Com a ROM do White 2 (`-DEIDOS_BW2_VERSION=w2_us`), o boot passa a tela de copyright e entra na
+demo do logo. O que foi preciso para chegar lá:
+
+- **Tabela de endereços por versão:** o código do White 2 fica em outros endereços. `bw2_addrmap.table_path` dá
+  `tools/bw2_addrmap.tsv` para o `b2_us` e `tools/bw2_addrmap_w2_us.tsv` para o `w2_us`. Uma versão sem tabela é
+  recusada.
+- **Chave de versão:** o pokebw2 compila com `BLACK2` ou `WHITE2` (o `configure.py` dele). O `cmake/bw2.cmake`
+  escolhe pela versão. O endereço do `cardi_common` também é lido do `symbols.txt` da versão.
+- **Shims do `sdk/boot/` que o BW2 dispensa** (`bw2_boot.NOT_FOR_BLACK2`). Eles resolvem divisões do aletheia, mas
+  o pokebw2 tem as unidades inteiras, e alguns usam endereços do Black que no BW2 são outros dados:
+  - `dwc_memfunc.c`: o setter do pokebw2 é `DWC_SetMemFunc` e preenchia a tabela da unidade, enquanto o
+    `DWC_AllocEx` do shim chamava um alocador nulo;
+  - `gx.c`: usa os campos do `gGXState` do Black e o `resetBankForX_`, que no BW2 é estático e virou stub;
+  - `os.c`: escrevia no bss de exceção do Black (0x02151290).
+- **VBlank:** o runner não tinha a metade "hardware" do VBlank (flag do DISPSTAT, VCOUNT, contador do ARM7 e o
+  pedido de interrupção), que o BW1 faz no `boot_vblank`. Sem ela, o laço principal do jogo esperava no
+  `OS_WaitIrq` para sempre depois da primeira volta, e nada era desenhado.
+- **Objetos de overlays residentes:** o ov012 fica carregado e guarda cópias de dados de outros overlays
+  (`BAG_PROC_FUNCTIONS` e similares) registradas nos endereços deles. A retirada só valia para overlays já
+  descarregados. Agora `bw_data_withdraw_range` também retira, de um overlay residente, os objetos que caem na
+  janela do overlay que vai carregar. Antes o ov162 (tela de abertura) não carregava.
+- **Dados de overlay lidos pelo boot:** o `game_boot_proc.c` usa `TITLE_PROC_FUNCTIONS`,
+  `BOOT_SCREENS_PROC_FUNCTIONS` e similares de overlays. A cópia no endereço DS guarda os ponteiros ARM da ROM,
+  porque as seções das unidades C não são relocadas (os inicializadores são compilados). O `ovlink.py` agora dá
+  ao `ovl_boot_data.txt` uma terceira coluna com o objeto compilado do overlay (`ov162_TITLE_PROC_FUNCTIONS`), e o
+  `bootlink.py` renomeia o nome para ele: o boot lê o mesmo objeto que o código do overlay usa. Sem a terceira
+  coluna, o comportamento anterior (constante de link no endereço DS) é mantido.
+- **Captura sem janela:** `EIDOS_BW2_SHOT=<arquivo.ppm>` grava as duas telas no último frame de uma execução com
+  limite. `EIDOS_BW2_REGS=1` imprime DISPCNT, brilho mestre, POWCNT e VRAMCNT nesse momento.
 
 ## Mapa das referências do Eidos
 

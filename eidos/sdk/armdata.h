@@ -227,6 +227,14 @@ int bw_data_relocate(const BwDataImage *img);
  */
 void bw_data_withdraw(const BwDataImage *img);
 
+/*
+ * The same for the objects of `img` that overlap [lo, hi) only: a resident
+ * overlay's objects at another overlay's addresses (pokebw2's ov012 keeps
+ * BAG_PROC_FUNCTIONS and the like) give the window back to the overlay that
+ * loads there, while the resident one stays.
+ */
+void bw_data_withdraw_range(const BwDataImage *img, u32 lo, u32 hi);
+
 /* How many unlisted code pointers the last bw_data_relocate found by its
  * scan (BwDataImage.scan) and rewrote. */
 u32 bw_data_scanned(void);

@@ -1133,7 +1133,8 @@ def slot_function(region_expr, addr, slot):
 
 def bw2_asm_spellings(rows):
     """File -> (exported BW1 spelling, BW2 name) for exact-name SDK pairs."""
-    path = os.path.join(closure.EIDOS_ROOT, "tools", "bw2_addrmap.tsv")
+    import bw2_addrmap
+    path = bw2_addrmap.table_path(os.environ.get("EIDOS_BW2_VERSION", "b2_us"))
     with open(path, encoding="utf-8", newline="") as fh:
         exact = {int(row["bw1_addr"], 16): row["bw2_name"]
                  for row in csv.DictReader(fh, delimiter="\t")
@@ -1470,17 +1471,27 @@ def generate(args):
         # TITLE_PROC_FUNCTIONS): the overlay image is loaded at its DS
         # address, so the file reads it there, as a link constant
         # (`#define X (*bw_lc_X)`, bw_lc_X = bw_ds_ptr(address)).
+        # A third column names the overlay's compiled object (ovNNN_X): the
+        # file reads that, the object the overlay's own code uses, whose
+        # pointers are the build's (the window's copy keeps the ROM's).
+        ov_data, ov_host = {}, {}
         with open(args.overlay_data, encoding="utf-8") as fh:
-            ov_data = {p[0]: int(p[1], 16) for p in
-                       (line.split() for line in fh) if len(p) == 2}
+            for p in (line.split() for line in fh):
+                if len(p) in (2, 3):
+                    ov_data[p[0]] = int(p[1], 16)
+                    if len(p) == 3:
+                        ov_host[p[0]] = p[2]
         for unit in units:
             if unit.rel is None or unit.scan is None:
                 continue
             own = unit.scan.defined | unit.scan.macros | unit.scan.statics
             used = {n for n in ov_data if n in unit.scan.used and n not in own}
-            for n in used:
-                consts[n] = ov_data[n]
-            unit.consts |= used
+            for n in sorted(used):
+                if n in ov_host:
+                    rename_to(unit, n, ov_host[n])
+                else:
+                    consts[n] = ov_data[n]
+                    unit.consts.add(n)
     for unit in units:
         for name, addr, kind, klass in refs_of(unit):
             if name in data_bound:
