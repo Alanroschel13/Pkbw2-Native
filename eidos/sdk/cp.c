@@ -129,11 +129,21 @@ static void access_hook(u32 addr, int sync)
 }
 
 /* The wasm32 build's host runs this after every store of the game's to the
- * unit's operands (tools/wasm2c_patch.py): there the game's I/O registers
- * are plain linear memory, and no translation reaches access_hook. */
+ * unit's operands (tools/wasm2c_patch.py), `addr` the store's: there the
+ * game's I/O registers are plain linear memory, and no translation reaches
+ * access_hook.  A store to the divider's operands divides, one to the
+ * root's takes the root. */
 #if defined(__wasm__)
-__attribute__((export_name("bw_cp_update")))
+__attribute__((export_name("bw_cp_store")))
+void bw_cp_store(u32 addr)
+{
+    if (addr < BW_REG_SQRTCNT)
+        divide();
+    else
+        square_root();
+}
 #endif
+
 void bw_cp_update(void)
 {
     divide();

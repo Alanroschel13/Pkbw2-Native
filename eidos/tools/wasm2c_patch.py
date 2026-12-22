@@ -15,7 +15,7 @@ real index.  Every other index costs one compare.
 
 A second change: a store into the divider and square-root unit's operand
 registers (DIVCNT .. SQRT_PARAM, 0x04000280-0x040002BF) runs the unit
-(host_cp_store, host/main.c; sdk/cp.c, bw_cp_update).  A native build
+(host_cp_store, host/main.c; sdk/cp.c, bw_cp_store).  A native build
 computes the unit when the game's access is translated; in the wasm32 build
 the game's I/O registers are plain linear memory, so without this every
 FX_Div, FX_Sqrt, VEC_Normalize, MTX_Perspective and the touch calibration
@@ -65,7 +65,7 @@ OLD_STORE = """#define DEFINE_STORE(name, t1, t2)                               
   }                                                                    \\"""
 
 NEW_STORE = """/* tools/wasm2c_patch.py: a store to the divider's operands runs it */
-void host_cp_store(void);
+void host_cp_store(u32 addr);
 #define HOST_CP_LO 0x04000280u
 #define HOST_CP_HI 0x040002C0u
 #define DEFINE_STORE(name, t1, t2)                                     \\
@@ -75,7 +75,7 @@ void host_cp_store(void);
     wasm_rt_memcpy(MEM_ADDR_MEMOP(mem, addr, sizeof(t1)), &wrapped,    \\
                    sizeof(t1));                                        \\
     if (UNLIKELY((u32)addr - HOST_CP_LO < HOST_CP_HI - HOST_CP_LO))    \\
-      host_cp_store();                                                 \\
+      host_cp_store((u32)addr);                                        \\
   }                                                                    \\"""
 
 

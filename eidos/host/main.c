@@ -280,7 +280,7 @@ u32 host_code_index(u32 x)
  * registers hold the answer when the game reads them.  The unit's own
  * stores (the result, DIVCNT's divide-by-zero bit) come back here, and are
  * let through. */
-void host_cp_store(void)
+void host_cp_store(u32 addr)
 {
     static int busy;
 
@@ -288,7 +288,7 @@ void host_cp_store(void)
         return;
     }
     busy = 1;
-    w2c_game_bw_cp_update(host_instance());
+    w2c_game_bw_cp_store(host_instance(), addr);
     busy = 0;
 }
 

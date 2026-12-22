@@ -95,6 +95,7 @@ static u32 g_lit;                       /* the buttons held this frame */
 /* The debug menu (the LOG button): open, the lit row, and whether the log
  * takes the state every second (and a screenshot every 10). */
 static int g_menu, g_menu_sel, g_rec;
+static int g_menu_release;      /* closed: the game waits for every release */
 static SDL_Texture *g_menu_tex;
 static u8 g_menu_px[256 * 192 * 4];
 static int g_menu_drawn = -1;
@@ -359,8 +360,15 @@ static void bw2_window_input(void)
         }
         touched = in.touch;
     }
+    if (!g_menu && g_menu_release && (in.buttons & ~BW2_PAD_LOG) == 0 && !in.touch) {
+        g_menu_release = 0;
+    }
     if (g_menu) {
-        /* the game sees nothing while the menu is open */
+        g_menu_release = 1;
+    }
+    if (g_menu || g_menu_release) {
+        /* the game sees nothing while the menu is open, nor the press that
+         * closed it until it is let go */
         in.buttons = 0;
         in.touch = 0;
     }
