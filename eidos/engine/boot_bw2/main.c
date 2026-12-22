@@ -42,6 +42,7 @@
 #include "input.h"
 #include "g2d.h"
 #include "arm7/arm7.h"
+#include "arm7/snd.h"
 
 #if defined(EIDOS_BW2_WINDOW)
 #include <SDL3/SDL.h>
@@ -533,6 +534,73 @@ static void bw2_vblank(void *user)
     }
 }
 
+/* ------------------------------------------------------------------ */
+/* The sound                                                            */
+/* ------------------------------------------------------------------ */
+
+/*
+ * The ARM7's sound driver (sdk/arm7/snd_driver.c) only moves when its mix
+ * is rendered: its channels end, its sequences tick and its alarms fire in
+ * bw_snd_render.  A game that waits on a sound (the title screen waits for
+ * Kyurem's cry to end before its menu) waits forever on a driver no one
+ * renders.  So every frame renders its share: into the device when there
+ * is one, kept about 70 ms ahead (engine/boot/audio.c's boot_audio_push),
+ * else dropped, a DS frame's worth (560190 cycles of 33513982 Hz).
+ */
+#define BW2_AUDIO_RATE     32768u
+#define BW2_AUDIO_CHUNK    256u
+#define BW2_AUDIO_LATENCY  2304u
+#define BW2_FRAME_CYCLES   560190u
+#define BW2_BUS_HZ         33513982u
+
+#if defined(EIDOS_BW2_WINDOW)
+static SDL_AudioStream *g_audio;
+
+static void bw2_audio_open(void)
+{
+    SDL_AudioSpec spec;
+
+    if (getenv("EIDOS_NO_AUDIO") != NULL || !SDL_InitSubSystem(SDL_INIT_AUDIO)) {
+        return;
+    }
+    spec.format = SDL_AUDIO_S16;
+    spec.channels = 2;
+    spec.freq = (int)BW2_AUDIO_RATE;
+    g_audio = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL);
+    if (g_audio == NULL) {
+        printf("som: sem saida de audio (%s)\n", SDL_GetError());
+        return;
+    }
+    SDL_ResumeAudioStreamDevice(g_audio);
+    printf("som: saida de audio aberta\n");
+}
+#endif
+
+static void bw2_audio_frame(void)
+{
+    static u64 units;
+    u32 n;
+
+#if defined(EIDOS_BW2_WINDOW)
+    if (g_audio != NULL) {
+        static s16 buf[2u * BW2_AUDIO_CHUNK];
+        u32 queued = (u32)SDL_GetAudioStreamQueued(g_audio) / 4u, done = 0;
+
+        while (queued < BW2_AUDIO_LATENCY && done < 8192u) {
+            bw_snd_render(buf, BW2_AUDIO_CHUNK);
+            SDL_PutAudioStreamData(g_audio, buf, (int)sizeof buf);
+            queued += BW2_AUDIO_CHUNK;
+            done += BW2_AUDIO_CHUNK;
+        }
+        return;
+    }
+#endif
+    units += (u64)BW2_FRAME_CYCLES * BW2_AUDIO_RATE;
+    n = (u32)(units / BW2_BUS_HZ);
+    units -= (u64)n * BW2_BUS_HZ;
+    bw_snd_render(NULL, n);
+}
+
 static void bw2_frame(void *user)
 {
     (void)user;
@@ -544,6 +612,7 @@ static void bw2_frame(void *user)
 #endif
     bw_input_frame();
     eidos_frame_run_one(&g_loop);
+    bw2_audio_frame();
 #if defined(EIDOS_BW2_WINDOW)
     bw2_window_present();
     bw2_debug_frame();
@@ -748,6 +817,9 @@ int main(int argc, char **argv)
     eidos_frame_init(&g_loop, &hooks, g_top, g_bottom);
     eidos_frame_set_current(&g_loop);
     bw_os_set_halt_hook(bw2_frame, NULL);
+#if defined(EIDOS_BW2_WINDOW)
+    bw2_audio_open();
+#endif
     printf("eidos_bw2_boot: NitroMain\n");
     fflush(stdout);
     NitroMain();

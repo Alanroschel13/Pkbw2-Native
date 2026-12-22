@@ -6,7 +6,7 @@
  *                        behaviour, as sdk/asm does for Black
  *   the ARM runtime      _u32_div_f (quotient low, remainder high, the two
  *                        registers it returns in), __memcpy,
- *                        MATH_CountLeadingZerosFunc
+ *                        MATH_CountLeadingZerosFunc, OsCountZeroBits
  *   TWL-only libraries   camera, DSP, the new wireless, photo signatures,
  *                        SNDEX, the TWL autoload: Black 2 calls them only
  *                        when OS_IsRunOnTwl is true, which the port never is.
@@ -102,6 +102,13 @@ void *__memcpy(void *dst, const void *src, size_t n)
 }
 
 u32 MATH_CountLeadingZerosFunc(u32 x)
+{
+    return x == 0 ? 32u : (u32)__builtin_clz(x);
+}
+
+/* OSi_CountLeadingZeros under Black 2's own name (the CLZ instruction,
+ * os_vramExclusive.c's lock): the start menu's VRAM banks reach it. */
+u32 OsCountZeroBits(u32 x)
 {
     return x == 0 ? 32u : (u32)__builtin_clz(x);
 }
