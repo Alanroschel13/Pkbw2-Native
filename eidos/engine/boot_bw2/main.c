@@ -42,6 +42,8 @@
 #include "input.h"
 #include "g2d.h"
 #include "arm7/arm7.h"
+#include "arm7/snd.h"
+#include "plat_crash.h"
 
 #if defined(EIDOS_BW2_WINDOW)
 #include <SDL3/SDL.h>
@@ -478,6 +480,26 @@ static void bw2_window_shot(void)
     if (getenv("EIDOS_BW2_REGS") != NULL) {
         bw2_log_regs(stdout);
     }
+    /* EIDOS_BW2_VRAM=<file>: the nine banks in LCDC order, then the
+     * palettes and the OAM (0x05000000, 0x07000000: 2 KiB each) */
+    if (getenv("EIDOS_BW2_VRAM") != NULL) {
+        FILE *vf = fopen(getenv("EIDOS_BW2_VRAM"), "wb");
+        int b;
+
+        for (b = 0; vf != NULL && b < BW_VRAM_BANKS; b++) {
+            u32 size = 0;
+            u8 *mem = bw_vram_bank(b, &size);
+
+            if (mem != NULL) {
+                fwrite(mem, 1, size, vf);
+            }
+        }
+        if (vf != NULL) {
+            fwrite(bw_ds_ptr(0x05000000u), 1, 0x800, vf);
+            fwrite(bw_ds_ptr(0x07000000u), 1, 0x800, vf);
+            fclose(vf);
+        }
+    }
     fprintf(fp, "P6\n256 384\n255\n");
     for (i = 0; i < 256 * 384; i++) {
         fputc(g_screens[i * 4], fp);
@@ -533,6 +555,106 @@ static void bw2_vblank(void *user)
     }
 }
 
+/* ------------------------------------------------------------------ */
+/* The sound                                                            */
+/* ------------------------------------------------------------------ */
+
+/*
+ * The ARM7's sound driver (sdk/arm7/snd_driver.c) only moves when its mix
+ * is rendered: its channels end, its sequences tick and its alarms fire in
+ * bw_snd_render.  A game that waits on a sound (the title screen waits for
+ * Kyurem's cry to end before its menu) waits forever on a driver no one
+ * renders.  So every frame renders its share: into the device when there
+ * is one, kept about 70 ms ahead (engine/boot/audio.c's boot_audio_push),
+ * else dropped, a DS frame's worth (560190 cycles of 33513982 Hz).
+ */
+#define BW2_AUDIO_RATE     32768u
+#define BW2_AUDIO_CHUNK    256u
+#define BW2_AUDIO_LATENCY  2304u
+#define BW2_FRAME_CYCLES   560190u
+#define BW2_BUS_HZ         33513982u
+
+#if defined(EIDOS_BW2_WINDOW)
+static SDL_AudioStream *g_audio;
+
+static void bw2_audio_open(void)
+{
+    SDL_AudioSpec spec;
+
+    if (getenv("EIDOS_NO_AUDIO") != NULL || !SDL_InitSubSystem(SDL_INIT_AUDIO)) {
+        return;
+    }
+    spec.format = SDL_AUDIO_S16;
+    spec.channels = 2;
+    spec.freq = (int)BW2_AUDIO_RATE;
+    g_audio = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL);
+    if (g_audio == NULL) {
+        printf("som: sem saida de audio (%s)\n", SDL_GetError());
+        return;
+    }
+    SDL_ResumeAudioStreamDevice(g_audio);
+    printf("som: saida de audio aberta\n");
+}
+#endif
+
+static void bw2_audio_frame(void)
+{
+    static u64 units;
+    u32 n;
+
+#if defined(EIDOS_BW2_WINDOW)
+    if (g_audio != NULL) {
+        static s16 buf[2u * BW2_AUDIO_CHUNK];
+        int bytes = SDL_GetAudioStreamQueued(g_audio);
+        /* an error reads as an empty queue: the driver keeps moving */
+        u32 queued = bytes > 0 ? (u32)bytes / 4u : 0u, done = 0;
+
+        while (queued < BW2_AUDIO_LATENCY && done < 8192u) {
+            bw_snd_render(buf, BW2_AUDIO_CHUNK);
+            SDL_PutAudioStreamData(g_audio, buf, (int)sizeof buf);
+            queued += BW2_AUDIO_CHUNK;
+            done += BW2_AUDIO_CHUNK;
+        }
+        return;
+    }
+#endif
+    units += (u64)BW2_FRAME_CYCLES * BW2_AUDIO_RATE;
+    n = (u32)(units / BW2_BUS_HZ);
+    units -= (u64)n * BW2_BUS_HZ;
+    bw_snd_render(NULL, n);
+}
+
+/*
+ * A call to a DS code address (sdk/plat_crash.h): the function the build
+ * compiled for it.  An overlay's data keeps the DS addresses of its own
+ * functions when its image is the overlay's file (ov294's
+ * INTRO_PROC_FUNCTIONS, which the new game's process manager calls), and
+ * overlays share windows (ov293's Demo3D_Init is at IntroProc_Init's
+ * address), so the resident overlay's function is the one
+ * (bw_ovl_code_entry).  As engine/boot/run.c's boot_resolve_code.
+ */
+static void *bw2_resolve_code(unsigned int ds_addr, const char **name)
+{
+    const BwDataImage *img = bw_data_installed();
+    BwDataFn fn;
+    u32 i;
+
+    if (img != NULL) {
+        for (i = 0; i < img->func_count; i++) {
+            if (img->funcs[i].addr == ds_addr) {
+                *name = img->funcs[i].name;
+                return (void *)img->funcs[i].fn;
+            }
+        }
+    }
+    fn = bw_ovl_code_entry(ds_addr);
+    if (fn != NULL) {
+        *name = "overlay code";
+        return (void *)fn;
+    }
+    return NULL;
+}
+
 static void bw2_frame(void *user)
 {
     (void)user;
@@ -544,6 +666,7 @@ static void bw2_frame(void *user)
 #endif
     bw_input_frame();
     eidos_frame_run_one(&g_loop);
+    bw2_audio_frame();
 #if defined(EIDOS_BW2_WINDOW)
     bw2_window_present();
     bw2_debug_frame();
@@ -720,6 +843,7 @@ int main(int argc, char **argv)
 #endif
     /* The overlays load through FS_LoadOverlay like the game's own. */
     bw_ovl_install(&bw_ovl_set_bw2, sizeof(void *) > 4 ? BW_DATA_ALLOW_UNRELOCATED : 0);
+    bw_plat_crash_code_resolver(bw2_resolve_code);
     bw_port_reset();
     /* the ARM7's sound transport finds the ARM9's command lists in the
      * port's sCommandArray (sdk/bw2/snd_bw2.c) */
@@ -748,6 +872,9 @@ int main(int argc, char **argv)
     eidos_frame_init(&g_loop, &hooks, g_top, g_bottom);
     eidos_frame_set_current(&g_loop);
     bw_os_set_halt_hook(bw2_frame, NULL);
+#if defined(EIDOS_BW2_WINDOW)
+    bw2_audio_open();
+#endif
     printf("eidos_bw2_boot: NitroMain\n");
     fflush(stdout);
     NitroMain();
