@@ -1,4 +1,4 @@
 <resources>
-    <!-- app_name: android/app/build.gradle (resValue), "eidos" unless the
-         build names another (android/build.py --app-name) -->
+    <!-- app_name comes from android/app/build.gradle (resValue): "eidos"
+         unless the build names another (android/build.py, app-name option) -->
 </resources>
