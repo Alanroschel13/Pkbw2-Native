@@ -479,6 +479,26 @@ static void bw2_window_shot(void)
     if (getenv("EIDOS_BW2_REGS") != NULL) {
         bw2_log_regs(stdout);
     }
+    /* EIDOS_BW2_VRAM=<file>: the nine banks in LCDC order, then the
+     * palettes and the OAM (0x05000000, 0x07000000: 2 KiB each) */
+    if (getenv("EIDOS_BW2_VRAM") != NULL) {
+        FILE *vf = fopen(getenv("EIDOS_BW2_VRAM"), "wb");
+        int b;
+
+        for (b = 0; vf != NULL && b < BW_VRAM_BANKS; b++) {
+            u32 size = 0;
+            u8 *mem = bw_vram_bank(b, &size);
+
+            if (mem != NULL) {
+                fwrite(mem, 1, size, vf);
+            }
+        }
+        if (vf != NULL) {
+            fwrite(bw_ds_ptr(0x05000000u), 1, 0x800, vf);
+            fwrite(bw_ds_ptr(0x07000000u), 1, 0x800, vf);
+            fclose(vf);
+        }
+    }
     fprintf(fp, "P6\n256 384\n255\n");
     for (i = 0; i < 256 * 384; i++) {
         fputc(g_screens[i * 4], fp);

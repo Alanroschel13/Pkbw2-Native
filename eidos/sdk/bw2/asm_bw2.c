@@ -24,6 +24,55 @@ typedef uint16_t u16;
 typedef uint32_t u32;
 typedef int32_t s32;
 
+void *bw_ds_ptr(u32 addr);
+u8 *bw_vram_bank(int bank, u32 *size_out);
+
+/*
+ * A fill of the LCDC window (0x06800000..0x068A3FFF), the banks in A..I
+ * order.  GFL_BGSystemInitVRAM maps every bank to the LCDC, clears the
+ * window and unmaps them again, all before the frame ends; the port moves
+ * a bank's bytes only when it next syncs the registers (sdk/dsmem.c,
+ * "VRAM at its own addresses"), so the clear would land on bytes no bank
+ * owns and the next screen would show the last one's leftovers (the start
+ * menu's garbage layer).  So the fill goes to each bank VRAMCNT puts in
+ * the LCDC now, wherever its bytes are kept.  Returns 0 when dest is not
+ * in the window.
+ */
+static int lcdc_fill(u32 value, u32 dest, u32 size)
+{
+    static const u32 size_of[9] = { 0x20000, 0x20000, 0x20000, 0x20000, 0x10000,
+                                    0x4000, 0x4000, 0x8000, 0x4000 };
+    static const u32 reg[9] = { 0x04000240u, 0x04000241u, 0x04000242u, 0x04000243u, 0x04000244u,
+                                0x04000245u, 0x04000246u, 0x04000248u, 0x04000249u };
+    u32 base = 0x06800000u, end, b;
+
+    if (dest < base || dest >= 0x068A4000u || (s32)size <= 0) {
+        return 0;
+    }
+    end = dest + ((size + 3u) & ~3u);
+    for (b = 0; b < 9; b++) {
+        u32 lo = base, hi = base + size_of[b];
+        u8 cnt = *(volatile u8 *)bw_ds_ptr(reg[b]);
+        u32 from = dest > lo ? dest : lo, to = end < hi ? end : hi, a;
+        u8 *mem;
+
+        base = hi;
+        /* enabled, MST 0: the bank is in the LCDC */
+        if (from >= to || (cnt & 0x87u) != 0x80u || (mem = bw_vram_bank((int)b, NULL)) == NULL) {
+            continue;
+        }
+        for (a = from; a < to; a += 4) {
+            u8 *p = mem + (a - lo);
+
+            p[0] = (u8)value;
+            p[1] = (u8)(value >> 8);
+            p[2] = (u8)(value >> 16);
+            p[3] = (u8)(value >> 24);
+        }
+    }
+    return 1;
+}
+
 /* lib/nitro/src/mi/mi_memory.c: 32 bytes a step while a block fits, then one
  * word a step; the compares are signed on DS addresses, as in the asm. */
 void MIi_CpuClearFast(u32 value, void *dest, u32 size)
@@ -31,6 +80,9 @@ void MIi_CpuClearFast(u32 value, void *dest, u32 size)
     u32 *d = (u32 *)dest;
     u32 off;
 
+    if (lcdc_fill(value, (u32)(uintptr_t)dest, size)) {
+        return;
+    }
     for (off = 0; (s32)off < (s32)size; off += 4) {
         d[off / 4] = value;
     }
