@@ -495,7 +495,10 @@ static void block_transfer(ArmInt *c, u32 insn, u32 pc)
         }
         addr += 4u;
     }
-    if (w && !(l && BIT(list, rn))) {
+    /* A load with the base in the list: the ARM946E-S (ARMv5) writes back
+     * when the base is the only register or not the last one listed, and
+     * keeps the loaded word when it is the last. */
+    if (w && (!(l && BIT(list, rn)) || list == (1u << rn) || (list >> rn) > 1u)) {
         c->r[rn] = end;
     }
     if (load_pc) {

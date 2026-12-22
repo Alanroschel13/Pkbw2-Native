@@ -221,6 +221,29 @@ static void test_pc_reads_and_errors(void)
     CHECK(run(&c, BASE + 0x800u) == ARMINT_ERR_THUMB, "unclaimed Thumb stops the run");
 }
 
+static void test_ldm_base_in_list(void)
+{
+    static const u32 code[] = {
+        0xE8B00003u,    /* ldmia r0!, {r0, r1}: base first, written back */
+        0xE8B2000Cu,    /* ldmia r2!, {r2, r3}: same with r2             */
+        0xE8B40030u,    /* ldmia r4!, {r4, r5}... base first again        */
+        0xE8B70081u,    /* ldmia r7!, {r0, r7}: base last, loaded word    */
+        0xE12FFF1Eu,
+    };
+    ArmInt c;
+    memset(&c, 0, sizeof c);
+    bus_write(NULL, BASE + 0xB00u, 0x11111111u, 4);
+    bus_write(NULL, BASE + 0xB04u, 0x22222222u, 4);
+    put(BASE + 0xA00u, code, 5);
+    c.r[0] = BASE + 0xB00u;
+    c.r[2] = BASE + 0xB00u;
+    c.r[4] = BASE + 0xB00u;
+    c.r[7] = BASE + 0xB00u;
+    CHECK(run(&c, BASE + 0xA00u) == ARMINT_OK, "ldm runs");
+    CHECK(c.r[2] == BASE + 0xB08u && c.r[3] == 0x22222222u, "base first: written back");
+    CHECK(c.r[7] == 0x22222222u && c.r[0] == 0x11111111u, "base last: the loaded word");
+}
+
 static void test_step_budget(void)
 {
     static const u32 code[] = { 0xEAFFFFFEu };  /* b . */
@@ -238,6 +261,7 @@ int main(void)
     test_loads();
     test_multiply_clz_flags();
     test_pc_reads_and_errors();
+    test_ldm_base_in_list();
     test_step_budget();
     if (g_failures) {
         printf("test_armint: %d failure(s)\n", g_failures);

@@ -29,8 +29,8 @@
  *     the chip's capacity, and below 0x8000 it reads the page at
  *     0x8000 + (address & 0x1FF), as the card's protocol does once the
  *     secure area is over;
- *   - the chip ID command (0xB8) answers the ID the boot left at
- *     0x02FFFC00, the card the game booted from;
+ *   - the chip ID command (0xB8) answers the word at 0x02FFFC00, the
+ *     boot's card ID (0 in the port, see below);
  *   - OS_GetMacAddress, OS_GetOwnerInfo and the card lock calls are the
  *     port's own functions (its firmware settings, sdk/firmware.c).
  *
@@ -39,8 +39,10 @@
  *
  * Pointers.  The game passes DS Protect host pointers (its locals, its
  * callbacks) that it only hands back to the game's callbacks.  They cross
- * as handles in a range no DS memory uses, so a 64-bit host works too.  The
- * interpreter's stack is a host buffer at another such range.
+ * as handles in a range no DS memory uses.  The interpreter's stack is a
+ * host buffer at another such range.  The chip ID (command 0xB8) is the
+ * word at 0x02FFFC00, which the port's boot leaves 0: the SDK and DS
+ * Protect read the same value, and no check seen so far reads it.
  */
 
 #include <stdio.h>
@@ -52,6 +54,10 @@
 #include "overlay.h"
 #include "port.h"
 #include "bw2/dsprot_bw2.h"
+
+/* DS Protect's slots and handles are 32-bit words: the Black 2 port is
+ * built for wasm32 (docs/port-bw2.md), and a wider pointer would not fit. */
+typedef char bw2_dsprot_needs_32bit_pointers[sizeof(void *) == 4 ? 1 : -1];
 
 #ifndef EIDOS_BW2_DSPROT_CALLBACKS
 #error "cmake/bw2.cmake defines DS Protect's data addresses from the version's symbols"
@@ -381,7 +387,7 @@ static u32 handle_of(DsprotCtx *x, void *p)
         }
     }
     if (x->handle_count == MAX_HANDLES) {
-        bw_stub_reached("DS Protect", 0, "dsprot: handles esgotados");
+        bw_panic("DS Protect", 0, "dsprot: handles esgotados");
         return 0;
     }
     x->handles[x->handle_count] = p;
@@ -401,7 +407,7 @@ static u32 callback_of(DsprotCtx *x, Bw2DsprotCallback f)
         }
     }
     if (x->callback_count == MAX_HANDLES) {
-        bw_stub_reached("DS Protect", 0, "dsprot: callbacks esgotados");
+        bw_panic("DS Protect", 0, "dsprot: callbacks esgotados");
         return 0;
     }
     x->callbacks[x->callback_count] = f;
@@ -602,7 +608,7 @@ static int call_out(ArmInt *cpu, u32 target)
                  (unsigned)target, (unsigned)cpu->r[14]);
         cpu->error = ARMINT_ERR_STOPPED;
         cpu->error_pc = target;
-        bw_stub_reached("DS Protect", target, why);
+        bw_panic("DS Protect", target, why);
     }
     return 1;
 }
@@ -685,11 +691,11 @@ void *bw2_dsprot_run(unsigned ov, const char *name, Bw2DsprotCallback callback,
     if (!find_function(ov, name, &addr, &lo, &hi)) {
         char why[160];
         snprintf(why, sizeof why, "dsprot: %s do overlay %u nao esta carregado", name, ov);
-        bw_stub_reached("DS Protect", 0, why);
+        bw_panic("DS Protect", 0, why);
         return NULL;
     }
     if (g_depth >= MAX_DEPTH) {
-        bw_stub_reached("DS Protect", addr, "dsprot: chamada aninhada demais");
+        bw_panic("DS Protect", addr, "dsprot: chamada aninhada demais");
         return NULL;
     }
     card_load();
@@ -746,7 +752,7 @@ void *bw2_dsprot_run(unsigned ov, const char *name, Bw2DsprotCallback callback,
         for (i = 0; i < 16; i++) {
             fprintf(stderr, "dsprot: r%d = 0x%08X\n", i, (unsigned)x->cpu.r[i]);
         }
-        bw_stub_reached("DS Protect", x->cpu.error_pc, why);
+        bw_panic("DS Protect", x->cpu.error_pc, why);
         return NULL;
     }
     for (i = 0; i < 8; i++) {
