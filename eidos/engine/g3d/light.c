@@ -152,11 +152,17 @@ u16 g3d_light_normal(const G3dLight *l, const G3dMtx *vec, u32 param,
         if (sh < 0) {
             sh = 0;
         }
-        sh = (sh * sh) >> 12;
+        /* squared unsigned: a vector far from unit length overflows here,
+         * and a signed overflow would let the compiler drop the check
+         * below (no -fwrapv in a plain build) */
+        sh = (s64)(((u64)sh * (u64)sh) >> 12);
         if (l->use_table) {
             s64 idx = sh >> 5;
 
-            if (idx > 127) {
+            /* sh was not negative before it was squared: a negative
+             * index is a square that overflowed, past the table's end
+             * (a vector far from unit length, as BW2's opening sends) */
+            if (idx > 127 || idx < 0) {
                 idx = 127;
             }
             sh = (s64)l->shine[idx] << 4;

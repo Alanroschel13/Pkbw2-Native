@@ -590,10 +590,72 @@ combinado (boot e overlays).
   aparecem empilhadas (composição do `g2d_hw_render_dsmem`).
   - Teclado: setas; Z = A, X = B, A = Y, S = X; Q = L, W = R; Enter = START; Shift direito = SELECT.
   - Clique ou toque na tela de baixo é a caneta.
-- **Até onde chega:** com uma raiz de dados vazia, o boot roda o `SystemInit` inteiro (OS, PXI e o ARM7 de
-  mentira, o gerenciador de energia, os heaps). Ele para no `FS_LoadOverlay` do overlay 12, cuja imagem vem da
-  ROM do jogador. O job `bw2-module` do CI confere exatamente essa parada. O próximo passo é a instalação do BW2
-  (escolher a ROM e extrair `extract/` com os overlays), que o `install/` do BW1 faz para o Black.
+- **Até onde chega sem dados:** com uma raiz de dados vazia, o boot roda o `SystemInit` inteiro (OS, PXI e o ARM7
+  de mentira, o gerenciador de energia, os heaps). Ele para no `FS_LoadOverlay` do overlay 12, cuja imagem vem da
+  ROM do jogador. O job `bw2-module` do CI confere exatamente essa parada.
+
+### Com a ROM: o White 2 até a tela de copyright
+
+A extração é a do BW1: `eidos_extract` compilado com `EIDOS_FAMILY_BW2` reconhece o White 2 (`IRDO`) e o Black 2
+(`IREO`) pelo SHA-1 e gera `extract/`, com `data/`, os overlays e o ARM9 descomprimido. O runner recebe
+`extract/data`. Com a ROM do White 2 (`-DEIDOS_BW2_VERSION=w2_us`), o boot passa a tela de copyright e entra na
+demo do logo. O que foi preciso para chegar lá:
+
+- **Tabela de endereços por versão:** o código do White 2 fica em outros endereços. `bw2_addrmap.table_path` dá
+  `tools/bw2_addrmap.tsv` para o `b2_us` e `tools/bw2_addrmap_w2_us.tsv` para o `w2_us`. Uma versão sem tabela é
+  recusada.
+- **Chave de versão:** o pokebw2 compila com `BLACK2` ou `WHITE2` (o `configure.py` dele). O `cmake/bw2.cmake`
+  escolhe pela versão. O endereço do `cardi_common` também é lido do `symbols.txt` da versão.
+- **Shims do `sdk/boot/` que o BW2 dispensa** (`bw2_boot.NOT_FOR_BLACK2`). Eles resolvem divisões do aletheia, mas
+  o pokebw2 tem as unidades inteiras, e alguns usam endereços do Black que no BW2 são outros dados:
+  - `dwc_memfunc.c`: o setter do pokebw2 é `DWC_SetMemFunc` e preenchia a tabela da unidade, enquanto o
+    `DWC_AllocEx` do shim chamava um alocador nulo;
+  - `gx.c`: usa os campos do `gGXState` do Black e o `resetBankForX_`, que no BW2 é estático e virou stub;
+  - `os.c`: escrevia no bss de exceção do Black (0x02151290).
+- **VBlank:** o runner não tinha a metade "hardware" do VBlank (flag do DISPSTAT, VCOUNT, contador do ARM7 e o
+  pedido de interrupção), que o BW1 faz no `boot_vblank`. Sem ela, o laço principal do jogo esperava no
+  `OS_WaitIrq` para sempre depois da primeira volta, e nada era desenhado.
+- **Objetos de overlays residentes:** o ov012 fica carregado e guarda cópias de dados de outros overlays
+  (`BAG_PROC_FUNCTIONS` e similares) registradas nos endereços deles. A retirada só valia para overlays já
+  descarregados. Agora `bw_data_withdraw_range` também retira, de um overlay residente, os objetos que caem na
+  janela do overlay que vai carregar. Antes o ov162 (tela de abertura) não carregava.
+- **Dados de overlay lidos pelo boot:** o `game_boot_proc.c` usa `TITLE_PROC_FUNCTIONS`,
+  `BOOT_SCREENS_PROC_FUNCTIONS` e similares de overlays. A cópia no endereço DS guarda os ponteiros ARM da ROM,
+  porque as seções das unidades C não são relocadas (os inicializadores são compilados). O `ovlink.py` agora dá
+  ao `ovl_boot_data.txt` uma terceira coluna com o objeto compilado do overlay (`ov162_TITLE_PROC_FUNCTIONS`), e o
+  `bootlink.py` renomeia o nome para ele: o boot lê o mesmo objeto que o código do overlay usa. Sem a terceira
+  coluna, o comportamento anterior (constante de link no endereço DS) é mantido.
+- **Som:** o ARM7 de mentira só confirma as listas de comandos do ARM9 (`finishCommandTag`) com o driver instalado,
+  então o alvo de plataforma do BW2 compila `sdk/arm7/snd.c` com `BW_ARM7_SND_DRIVER=1`, como a biblioteca. O
+  transporte acha cada lista pelos bits baixos do endereço, dentro de um pool. O do Black é o endereço DS do
+  `sCommandArray`, mas o do pokebw2 é um `static` compilado. Por isso `sdk/bw2/snd_bw2.c` define o array (o corte
+  passa a aceitar um estático que um shim define, `gamecut.data_definitions(statics=True)`) e liga o pool a ele.
+  Sem isso, a demo do logo travava no `SND_WaitForCommandProc`.
+- **Tela de título:** a abertura fica branca até alguém apertar um botão. Com START e A (`EIDOS_BW2_INPUT`, abaixo)
+  o White 2 chega à tela de título, com o logo em cima e o Kyurem em 3D embaixo. Antes, uma leitura fora do limite
+  em `g3d_light_normal` (engine/g3d/light.c) derrubava o host: o quadrado do brilho especular estourava, e o índice
+  negativo da tabela de brilho agora satura em 127.
+- **Toques programados:** `EIDOS_BW2_INPUT="1300 press START 6;1450 press A 6"` é o script do `sdk/input.h`, com
+  `;` entre as linhas, para uma execução sem ninguém nas teclas.
+- **No celular:** sem raiz de dados, ou com as opções que o host do Android passa, o runner procura a extração do
+  jogador em `<EIDOS_HOME>/extract-bw2-<código>` (por exemplo `extract-bw2-IRDO`). Na primeira vez, abre o seletor de arquivos do sistema para a ROM, confere
+  o código do cartucho da versão compilada (IRDO no White 2, IREO no Black 2) e extrai de forma atômica
+  (`install/`). Numa janela em retrato, os botões do DS ficam na tela, abaixo das duas telas
+  (`engine/boot_bw2/pad.c`, testado em `tests/test_bw2_pad.py`). Um dedo na tela de baixo é a caneta.
+- **Paisagem:** o app do eidos trava o celular deitado (manifest e host). Nesse caso as duas telas ficam empilhadas
+  no meio, com a cruz, L e SELECT à esquerda e A/B/X/Y, R, START e LOG à direita (`BW2_PAD_LEFT/RIGHT`). No
+  primeiro teste no aparelho, o layout só existia em retrato: o jogo ficou pequeno, sem botões, e a abertura branca
+  nunca avançava porque não havia como apertar START.
+- **Log de depuração:** no celular, `Documents/eidos/w2-debug/log.txt` (com o acesso a todos os arquivos; senão,
+  a pasta do app) recebe a saída e os erros do jogo, mais uma linha a cada 5 segundos com frame, FPS, teclas e
+  DISPCNT. O log da execução anterior fica em `log.last.txt`. O botão LOG grava o estado e uma captura
+  (`shot-NNN.bmp`). A contagem de frames e o FPS aparecem embaixo dos botões. O host deixa o `stdout` com buffer
+  por linha no celular, para um jogo que trava manter as últimas linhas no arquivo.
+- **APK:** o job `bw2-apk` do CI compila o módulo do White 2 e roda
+  `android/build.py --app-id org.projectholon.eidos.w2 --app-name "eidos White 2"`, que instala ao lado do eidos
+  do BW1. O artefato é `eidos-white2-debug`. Ele não leva dados do jogo: a ROM é do jogador.
+- **Captura sem janela:** `EIDOS_BW2_SHOT=<arquivo.ppm>` grava as duas telas no último frame de uma execução com
+  limite. `EIDOS_BW2_REGS=1` imprime DISPCNT, brilho mestre, POWCNT e VRAMCNT nesse momento.
 
 ## Mapa das referências do Eidos
 

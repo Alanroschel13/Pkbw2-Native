@@ -2417,6 +2417,22 @@ class Link:
     def own(self, st, name):
         return "%s_%s" % (st.ov.tag, name)
 
+    def boot_data_host(self, name, addr):
+        """The compiled object of the overlay that defines `name` at `addr`
+        (ovNNN_name), for a boot file that names another overlay's data; None
+        when no linked overlay defines it there.  The boot reads that object,
+        the one the overlay's own code uses: the window's copy at the DS
+        address holds the ROM's ARM pointers (the C units' sections are not
+        relocated, their initialisers being compiled), and a GameProcFunctions
+        table read there called an ARM address (pokebw2's TITLE_PROC_FUNCTIONS,
+        BOOT_SCREENS_PROC_FUNCTIONS)."""
+        for oid in sorted(self.state):
+            st = self.state[oid]
+            if st.ov.lo <= addr < st.ov.hi and name in st.defs \
+                    and st.renames.get(name) == self.own(st, name):
+                return self.own(st, name)
+        return None
+
     def stub_name(self, st, addr):
         st.stubs.setdefault(addr, "func_%08X" % addr)
         return self.own(st, st.stubs[addr])
@@ -4097,7 +4113,8 @@ def main(argv=None):
         write_if_changed(os.path.join(out, "ovl_tramp_names.txt"), "".join(
             tramp_symbol(n) + "\n" for n in sorted(link.tramps)))
         write_if_changed(os.path.join(out, "ovl_boot_data.txt"), "".join(
-            "%s 0x%08X\n" % (n, a) for n, a in sorted(link.boot_data.items())))
+            "%s 0x%08X%s\n" % (n, a, (" " + link.boot_data_host(n, a)) if link.boot_data_host(n, a) else "")
+            for n, a in sorted(link.boot_data.items())))
     write_arm9_stubs(link, os.path.join(out, "ovl_arm9_stubs.c"), args.arm9_stubs)
     write_if_changed(os.path.join(out, "ovl_units.txt"), "".join(x + "\n" for x in units))
     # What a re-run depends on beyond the tool: the overlays' shard

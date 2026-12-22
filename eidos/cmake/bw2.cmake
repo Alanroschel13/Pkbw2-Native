@@ -22,6 +22,26 @@ set(EIDOS_BW2_VERSION "b2_us" CACHE STRING "pokebw2 version (config/<version>)")
 if(NOT EXISTS "${POKEBW2_ROOT}/config/${EIDOS_BW2_VERSION}/arm9/config.yaml")
     message(FATAL_ERROR "${POKEBW2_ROOT} has no config/${EIDOS_BW2_VERSION}/arm9/config.yaml")
 endif()
+# The version's own switch (pokebw2's configure.py: BLACK2 for b2_us, WHITE2
+# for w2_us), and cardi_common's address in that version's ARM9 (the port's
+# card state lives there, sdk/boot/card_state.c).
+if(EIDOS_BW2_VERSION MATCHES "^w2")
+    set(EIDOS_BW2_VERSION_DEFINE WHITE2)
+else()
+    set(EIDOS_BW2_VERSION_DEFINE BLACK2)
+endif()
+file(STRINGS ${POKEBW2_ROOT}/config/${EIDOS_BW2_VERSION}/arm9/symbols.txt _bw2_cardi
+     REGEX "^cardi_common ")
+if(NOT _bw2_cardi MATCHES "addr:0x([0-9a-fA-F]+)")
+    message(FATAL_ERROR "config/${EIDOS_BW2_VERSION}/arm9/symbols.txt has no cardi_common")
+endif()
+set(EIDOS_BW2_CARDI_COMMON 0x${CMAKE_MATCH_1}u)
+# The version's address table (tools/bw2_addrmap.py table_path).
+if(EIDOS_BW2_VERSION STREQUAL "b2_us")
+    set(EIDOS_BW2_ADDRMAP ${CMAKE_CURRENT_SOURCE_DIR}/tools/bw2_addrmap.tsv)
+else()
+    set(EIDOS_BW2_ADDRMAP ${CMAKE_CURRENT_SOURCE_DIR}/tools/bw2_addrmap_${EIDOS_BW2_VERSION}.tsv)
+endif()
 option(EIDOS_BOOT_ALL_GAME "Seed the boot with every unit of the main module" ON)
 
 find_package(Python3 COMPONENTS Interpreter REQUIRED)
@@ -102,7 +122,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     ${CMAKE_CURRENT_SOURCE_DIR}/tools/bw2_boot.py
     ${CMAKE_CURRENT_SOURCE_DIR}/tools/bootlink.py
     ${CMAKE_CURRENT_SOURCE_DIR}/tools/closure.py
-    ${CMAKE_CURRENT_SOURCE_DIR}/tools/bw2_addrmap.tsv
+    ${EIDOS_BW2_ADDRMAP}
     ${CMAKE_CURRENT_SOURCE_DIR}/tools/gamecut.py
     ${_bw2_shims} ${_bw2_inline} ${_bw2_available_asm})
 # The port's spellings of game functions are Black's (stubs/reimpl_*, the
@@ -273,7 +293,7 @@ add_custom_command(
             ${CMAKE_CURRENT_SOURCE_DIR}/tools/gametree.py
             ${EIDOS_BW2_DIR}/boot_matched.txt ${EIDOS_GAMESPELL_H}
             ${EIDOS_BW2_DIR}/boot_asm_subst.txt ${EIDOS_BW2_DIR}/boot_asm.txt
-            ${CMAKE_CURRENT_SOURCE_DIR}/tools/bw2_addrmap.tsv
+            ${EIDOS_BW2_ADDRMAP}
             ${_bw2_shims} ${_bw2_support_sources} ${_bw2_pokebw2_headers}
     COMMENT "Generating the Black 2 boot's link headers"
     VERBATIM)
@@ -295,7 +315,7 @@ target_include_directories(eidos_bw2_boot_support PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/sdk ${CMAKE_CURRENT_SOURCE_DIR}/stubs)
 target_compile_definitions(eidos_bw2_boot_support PRIVATE
     EIDOS_HEAP_MATCHED=0 EIDOS_NATIVE_CARD_STATE=1
-    EIDOS_FAMILY_BW2 EIDOS_CARD_COMMON_ADDRESS=0x0214B440u)
+    EIDOS_FAMILY_BW2 EIDOS_CARD_COMMON_ADDRESS=${EIDOS_BW2_CARDI_COMMON})
 add_dependencies(eidos_bw2_boot_game eidos_bw2_boot_copies eidos_bw2_boot_headers)
 add_dependencies(eidos_bw2_boot_support eidos_bw2_boot_headers)
 set_target_properties(eidos_bw2_boot_game PROPERTIES C_STANDARD 99 C_EXTENSIONS ON)
@@ -317,12 +337,12 @@ set_property(SOURCE ${_bw2_card_state_wrapper} APPEND PROPERTY COMPILE_DEFINITIO
 target_include_directories(eidos_bw2_boot_game PRIVATE
     ${_bw2_includes} ${EIDOS_BW2_GENERATED}
     ${CMAKE_CURRENT_SOURCE_DIR}/sdk ${CMAKE_CURRENT_SOURCE_DIR}/stubs)
-# BLACK2: pokebw2's version switch.  __thumb: nitro/math.h takes its C path
+# BLACK2 or WHITE2: pokebw2's version switch.  __thumb: nitro/math.h takes its C path
 # (the other is mwcc's ARM asm).  The wrappers also empty
 # __declspec(section "version"), the SDK's signature strings that mwcc
 # places: a plain constant here.
 target_compile_definitions(eidos_bw2_boot_game PRIVATE
-    BLACK2 __thumb ${EIDOS_BW2_MSL_RENAMES})
+    ${EIDOS_BW2_VERSION_DEFINE} __thumb ${EIDOS_BW2_MSL_RENAMES})
 # Keep the compiler on the same BUGFIX branch as the planner and cutter.
 if(MSVC)
     target_compile_options(eidos_bw2_boot_game PRIVATE /UBUGFIX)
@@ -355,7 +375,12 @@ if((CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_SYSTEM_NAME STREQUAL "WASI")
     # the port's sources (_bw2_platform_sources above, the shims)
     add_library(eidos_bw2_boot_platform OBJECT ${_bw2_platform_sources})
     set_target_properties(eidos_bw2_boot_platform PROPERTIES C_STANDARD 11 C_EXTENSIONS ON)
-    target_compile_definitions(eidos_bw2_boot_platform PRIVATE _DEFAULT_SOURCE EIDOS_FAMILY_BW2)
+    # BW_ARM7_SND_DRIVER: the sound transport installs the engine/audio
+    # driver at ARM7 power-on, as in the eidos library (CMakeLists.txt).
+    # Without it no driver ran the lists, finishCommandTag never moved, and
+    # SND_WaitForCommandProc waited for good (the logo demo's BGM stop).
+    target_compile_definitions(eidos_bw2_boot_platform PRIVATE _DEFAULT_SOURCE EIDOS_FAMILY_BW2
+        BW_ARM7_SND_DRIVER=1)
     # Black's spellings of game functions take their Black 2 names here too
     # (the port wrappers force the same header in): the plan cuts the unit's
     # function by the shim's address, so the shim must export that name.
@@ -477,7 +502,7 @@ if(EIDOS_BW2_OVERLAYS)
     target_include_directories(eidos_bw2_overlays PRIVATE
         ${_bw2_includes} ${EIDOS_BW2_GENERATED}
         ${CMAKE_CURRENT_SOURCE_DIR}/sdk ${CMAKE_CURRENT_SOURCE_DIR}/stubs)
-    target_compile_definitions(eidos_bw2_overlays PRIVATE BLACK2 __thumb ${EIDOS_BW2_MSL_RENAMES})
+    target_compile_definitions(eidos_bw2_overlays PRIVATE ${EIDOS_BW2_VERSION_DEFINE} __thumb ${EIDOS_BW2_MSL_RENAMES})
     if(MSVC)
         target_compile_options(eidos_bw2_overlays PRIVATE /UBUGFIX)
     else()
@@ -542,6 +567,12 @@ if(EIDOS_BW2_OVERLAYS)
             EXTERNAL_OBJECT TRUE GENERATED TRUE)
         add_executable(eidos_bw2_boot
             ${CMAKE_CURRENT_SOURCE_DIR}/engine/boot_bw2/main.c ${_bw2_all_output})
+        # the version's cartridge: the install on a phone takes no other
+        if(EIDOS_BW2_VERSION MATCHES "^w2")
+            target_compile_definitions(eidos_bw2_boot PRIVATE EIDOS_BW2_GAMECODE="IRDO" EIDOS_BW2_IS_WHITE2)
+        else()
+            target_compile_definitions(eidos_bw2_boot PRIVATE EIDOS_BW2_GAMECODE="IREO")
+        endif()
         add_dependencies(eidos_bw2_boot eidos_bw2_link)
         set_target_properties(eidos_bw2_boot PROPERTIES C_STANDARD 11 C_EXTENSIONS ON)
         target_compile_definitions(eidos_bw2_boot PRIVATE _DEFAULT_SOURCE EIDOS_FAMILY_BW2)
@@ -553,6 +584,17 @@ if(EIDOS_BW2_OVERLAYS)
         include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/sdl3.cmake)
         if(EIDOS_SDL_FOUND)
             target_compile_definitions(eidos_bw2_boot PRIVATE EIDOS_BW2_WINDOW)
+            # the buttons on a phone and the install from the player's ROM
+            # (the installer's own sources, as eidos_extract compiles them)
+            target_sources(eidos_bw2_boot PRIVATE
+                ${CMAKE_CURRENT_SOURCE_DIR}/engine/boot_bw2/pad.c
+                ${CMAKE_CURRENT_SOURCE_DIR}/install/ndsrom.c
+                ${CMAKE_CURRENT_SOURCE_DIR}/install/fsutil.c
+                ${CMAKE_CURRENT_SOURCE_DIR}/install/blz.c
+                ${CMAKE_CURRENT_SOURCE_DIR}/install/sha1.c
+                ${CMAKE_CURRENT_SOURCE_DIR}/install/picker.c)
+            target_include_directories(eidos_bw2_boot PRIVATE
+                ${CMAKE_CURRENT_SOURCE_DIR}/install ${CMAKE_CURRENT_SOURCE_DIR}/engine/boot_bw2)
             target_link_libraries(eidos_bw2_boot PRIVATE eidos_sdl3)
         endif()
         if(CMAKE_SYSTEM_NAME STREQUAL "WASI")

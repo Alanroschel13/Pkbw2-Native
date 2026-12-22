@@ -40,8 +40,21 @@ import bw2_portmap  # noqa: E402
 ADDR_SPELLING = re.compile(r"\b(?:func|sub)_0([0-9A-Fa-f]{7})\b")
 STATIC_REGIONS = ("arm9", "twl", "arm9_autoload0_ITCM")
 STATIC_MODULES = ("main", "itcm", "ltd_autoload_0")
-# The version the committed tools/bw2_addrmap.tsv is generated for.
+# The version the committed tools/bw2_addrmap.tsv is generated for; the other
+# versions have tables of their own (table_path).
 TABLE_VERSION = "b2_us"
+TABLE_VERSIONS = ("b2_us", "w2_us")
+
+
+def table_path(version: str) -> Path:
+    """The committed table for a pokebw2 version: tools/bw2_addrmap.tsv for
+    b2_us, tools/bw2_addrmap_<version>.tsv for the others (White 2's code
+    sits at other addresses)."""
+    if version not in TABLE_VERSIONS:
+        raise SystemExit("bw2_addrmap: no address table for %s (have %s)"
+                         % (version, ", ".join(TABLE_VERSIONS)))
+    name = "bw2_addrmap.tsv" if version == TABLE_VERSION else "bw2_addrmap_%s.tsv" % version
+    return HERE / name
 
 HEADER = ["bw1_addr", "bw1_name", "status", "bw2_name", "bw2_module", "bw2_addr"]
 

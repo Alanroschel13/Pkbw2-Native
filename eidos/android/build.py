@@ -73,6 +73,9 @@ def main():
     ap.add_argument("--platform", default="android-26", help="the oldest Android it runs on")
     ap.add_argument("--release", action="store_true", help="assembleRelease (unsigned)")
     ap.add_argument("--jobs", type=int, default=8)
+    ap.add_argument("--app-id", help="the application id (default org.projectholon.eidos): "
+                    "another game's build installs beside eidos")
+    ap.add_argument("--app-name", help="the name under the icon (default eidos)")
     a = ap.parse_args()
 
     sdk = android_sdk()
@@ -109,9 +112,18 @@ def main():
 
     genv = dict(os.environ, ANDROID_HOME=sdk, JAVA_HOME=java_home())
     here = os.path.dirname(os.path.abspath(__file__))
-    run([os.path.join(here, "gradlew"), "--no-daemon",
+    # the wrapper, or the Gradle on PATH when the checkout has no wrapper jar
+    # (gradle/wrapper/gradle-wrapper.jar is not in the repository; CI installs
+    # the wrapper's version, gradle/actions/setup-gradle)
+    gradle = os.path.join(here, "gradlew")
+    if not os.path.isfile(os.path.join(here, "gradle", "wrapper", "gradle-wrapper.jar")):
+        gradle = shutil.which("gradle") or sys.exit(
+            "android/build.py: no gradle/wrapper/gradle-wrapper.jar and no gradle on PATH")
+    run([gradle, "--no-daemon",
          "assembleRelease" if a.release else "assembleDebug",
-         "-Peidos.sdl=" + sdl, "-Peidos.jniLibs=" + os.path.join(build, "jniLibs")],
+         "-Peidos.sdl=" + sdl, "-Peidos.jniLibs=" + os.path.join(build, "jniLibs")] +
+        (["-Peidos.appId=" + a.app_id] if a.app_id else []) +
+        (["-Peidos.appName=" + a.app_name] if a.app_name else []),
         cwd=here, env=genv)
     kind = "release" if a.release else "debug"
     print("android/build.py: %s" % os.path.join(here, "app", "build", "outputs", "apk", kind))

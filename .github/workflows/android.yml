@@ -99,6 +99,8 @@ jobs:
           python3 -I eidos/tools/bw2_portmap.py --eidos eidos --aletheia build/aletheia --pokebw2 build/pokebw2 --summary
           python3 -I eidos/tools/bw2_addrmap.py --aletheia build/aletheia --pokebw2 build/pokebw2 -o build/bw2_addrmap.tsv
           diff -u eidos/tools/bw2_addrmap.tsv build/bw2_addrmap.tsv
+          python3 -I eidos/tools/bw2_addrmap.py --aletheia build/aletheia --pokebw2 build/pokebw2 --version w2_us -o build/bw2_addrmap_w2_us.tsv
+          diff -u eidos/tools/bw2_addrmap_w2_us.tsv build/bw2_addrmap_w2_us.tsv
       - name: Plan the Black 2 boot with eidos's own generators
         working-directory: eidos
         run: |
@@ -116,9 +118,16 @@ jobs:
           fi
           # sdk/boot/*.c is compiled into the boot: its names must be cut
           # from the pokebw2 units, or the link sees them twice.
-          for name in OS_InitException DWC_ClearError GX_ResetBankForBG PXI_SetFifoRecvCallback; do
+          for name in DWC_ClearError cardi_common PXI_SetFifoRecvCallback; do
             grep -qE "[[:space:],]$name(,|\$)" "$plan/boot_cuts.txt" \
               || { echo "$name, defined in sdk/boot, was not cut"; exit 1; }
+          done
+          # ... except the shims Black 2 does without (tools/bw2_boot.py
+          # NOT_FOR_BLACK2): pokebw2's own units keep those names.
+          for name in OS_InitException GX_ResetBankForBG DWC_AllocEx; do
+            if grep -qE "[[:space:],]$name(,|\$)" "$plan/boot_cuts.txt"; then
+              echo "$name was cut, but its sdk/boot shim is not Black 2's"; exit 1
+            fi
           done
           # The port's Black spellings take their Black 2 names, through the
           # address table: never the function at the same address in Black 2.
@@ -322,3 +331,79 @@ jobs:
           grep -q 'eidos_bw2_boot: NitroMain' ../build/bw2-run.log
           grep -q 'FS_LoadOverlay.*overlay 12: copying the image' ../build/bw2-run.log \
             || { echo "the boot did not reach the first overlay"; exit 1; }
+
+  bw2-apk:
+    # The White 2 APK to test on a phone: android/build.py over the White 2
+    # module. It carries no game data: on its first run the player chooses
+    # their own ROM, which is checked (game code IRDO) and extracted into the
+    # app's folder (eidos/engine/boot_bw2/main.c, bw2_install). It installs
+    # beside eidos (application id org.projectholon.eidos.w2).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: write     # the test release below
+    env:
+      POKEBW2_REV: 0d9be105b563c48dbff260a1e8d2e127f91ae35b
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      # the version of eidos/android/gradle/wrapper/gradle-wrapper.properties
+      # (the repository has no wrapper jar: android/build.py uses this one)
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.12'
+      - name: Fetch pokebw2 and the toolchains
+        run: |
+          git init -q build/pokebw2
+          git -C build/pokebw2 fetch -q --depth 1 https://github.com/fuddlesworth/pokebw2.git "$POKEBW2_REV"
+          git -C build/pokebw2 checkout -q FETCH_HEAD
+          python3 -I eidos/tools/fetch_wasm.py
+      - name: Build the White 2 module
+        working-directory: eidos
+        run: |
+          eval "$(python3 -I tools/fetch_wasm.py --locate)"
+          cmake -S . -B ../build/w2w \
+            -DCMAKE_TOOLCHAIN_FILE="$WASI_SDK_PREFIX/share/cmake/wasi-sdk-p1.cmake" \
+            -DWASI_SDK_PREFIX="$WASI_SDK_PREFIX" \
+            "-DCMAKE_C_FLAGS=-O2 -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -D_GNU_SOURCE" \
+            -DPOKEBW2_ROOT="$PWD/../build/pokebw2" -DEIDOS_BW2_VERSION=w2_us -DEIDOS_SDL_FETCH=ON
+          cmake --build ../build/w2w --target eidos_bw2_boot -j "$(nproc)"
+      - name: Set up the NDK
+        run: |
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK path is missing}}"
+          sdk_manager="$sdk_root/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "$sdk_manager" ]]; then
+            sdk_manager="$(find "$sdk_root/cmdline-tools" -path '*/bin/sdkmanager' -executable -print -quit)"
+          fi
+          "${sdk_manager:?sdkmanager is missing}" --sdk_root="$sdk_root" 'ndk;27.3.13750724'
+          echo "EIDOS_NDK=$sdk_root/ndk/27.3.13750724" >> "$GITHUB_ENV"
+      - name: Build the APK
+        working-directory: eidos
+        run: |
+          python3 -I android/build.py --module ../build/w2w/eidos_bw2_boot.wasm \
+            --build-dir ../build/w2-android --ndk "$EIDOS_NDK" --jobs "$(nproc)" \
+            --app-id org.projectholon.eidos.w2 --app-name "eidos White 2"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: eidos-white2-debug
+          path: eidos/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      # The same APK as a test pre-release (tag w2-teste), replaced by every
+      # run of this repository's own branches: the GitHub app shows releases
+      # (not artifacts), so the phone downloads it from there. Not for forks,
+      # whose token cannot write.
+      - name: Publish the test release
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          apk=build/eidos-white2.apk
+          cp eidos/android/app/build/outputs/apk/debug/app-debug.apk "$apk"
+          sha="${{ github.event.pull_request.head.sha || github.sha }}"
+          gh release delete w2-teste --yes --cleanup-tag -R "$GITHUB_REPOSITORY" || true
+          gh release create w2-teste "$apk" -R "$GITHUB_REPOSITORY" --prerelease --target "$sha" \
+            --title "eidos White 2 (teste)" \
+            --notes "APK de teste do commit $sha. Na primeira abertura, escolha a sua ROM do Pokémon White 2 (.nds). O APK não leva dados do jogo."

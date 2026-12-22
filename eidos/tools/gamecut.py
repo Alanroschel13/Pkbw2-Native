@@ -372,7 +372,7 @@ def rename_defs(text, renames):
     return "".join(pieces)
 
 
-def data_definitions(text, *, without_bugfix=False):
+def data_definitions(text, *, without_bugfix=False, statics=False):
     """{name: [(start, end, eq), ...]} for every file-scope object definition
     with one declarator (`OSThreadInfo OSi_ThreadInfo;`, `int x[4] = {...};`):
     start and end index `text` (end one past the `;`), eq is the `=` of an
@@ -381,7 +381,12 @@ def data_definitions(text, *, without_bugfix=False):
     definition listed.  Not listed: extern, static and typedef declarations,
     function pointers, lists of declarators, an array whose size comes from
     its initialiser (`int t[] = {...}`: its extern would be incomplete), and
-    a declaration with a preprocessor line inside."""
+    a declaration with a preprocessor line inside.
+
+    statics=True lists `static` definitions too, and lets a trailing
+    attribute macro stand (`static SNDCommand sCommandArray[N]
+    ATTRIBUTE_ALIGN(32);`, pokebw2's snd_command.c): for an object a shim
+    defines in its place, which the copy then declares extern."""
     m = _mask(text, without_bugfix=without_bugfix)
     funcs = sorted((hs, be) for _n, hs, _bo, be, _a
                    in functions(text, without_bugfix=without_bugfix))
@@ -410,7 +415,7 @@ def data_definitions(text, *, without_bugfix=False):
             depth -= 1
         elif c == ";" and depth == 0 and paren == 0:
             if start is not None:
-                found = _one_definition(text, m, start, i)
+                found = _one_definition(text, m, start, i, statics=statics)
                 if found is not None:
                     out.setdefault(found[0], []).append(found[1])
             start = None
@@ -418,7 +423,7 @@ def data_definitions(text, *, without_bugfix=False):
     return out
 
 
-def _one_definition(text, m, start, semi):
+def _one_definition(text, m, start, semi, statics=False):
     """(name, (start, end, eq)) for the statement m[start:semi] when it is a
     definition data_definitions lists, else None."""
     stmt = m[start:semi]
@@ -441,8 +446,12 @@ def _one_definition(text, m, start, semi):
         return None
     bare = re.sub(r"\{.*\}", " ", head, flags=re.S)
     bare = re.sub(r"__attribute__\s*\(\((?:[^()]|\([^()]*\))*\)\)", " ", bare)
+    if statics:
+        # a trailing attribute macro (ATTRIBUTE_ALIGN(32))
+        bare = re.sub(r"\b[A-Z_][A-Z0-9_]*\s*\([^()]*\)\s*$", " ", bare.rstrip())
     words = re.findall(r"[A-Za-z_]\w*", bare)
-    if not words or {"extern", "static", "typedef"} & set(words):
+    banned = {"extern", "typedef"} if statics else {"extern", "static", "typedef"}
+    if not words or banned & set(words):
         return None
     if "(" in bare or "," in bare:
         return None
@@ -461,12 +470,14 @@ def extern_data(text, names, *, without_bugfix=False):
     shim) defines the object, and this one only refers to it.  The
     declaration is the definition's own text up to its initialiser, its
     comments blanked.  Returns the text and the names it changed."""
-    defs = data_definitions(text, without_bugfix=without_bugfix)
+    defs = data_definitions(text, without_bugfix=without_bugfix, statics=True)
     m = _mask(text, without_bugfix=without_bugfix)
     hits = sorted((span, nm) for nm in names for span in defs.get(nm, ()))
     pieces, last, done = [], 0, []
     for (start, end, eq), nm in hits:
         head = " ".join(m[start:eq if eq is not None else end - 1].split())
+        # a static the shim defines: the copy refers to the shim's object
+        head = re.sub(r"\bstatic\s+", "", head, count=1)
         decl = "extern " + head + ";"
         pad = text.count("\n", start, end)
         pieces.append(text[last:start])

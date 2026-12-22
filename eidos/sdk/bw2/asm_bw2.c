@@ -57,6 +57,16 @@ void OSi_CpuClear32(u32 value, void *dest, u32 size)
     MIi_CpuClearFast(value, dest, size);
 }
 
+/* lib/nitro/src/os/os_system.c: `static asm void OS_SpinWait(u32 cycles)`, a
+ * loop of four CPU cycles a turn (subs r0, r0, #4; bhs; bx lr).  The host has
+ * no timing to honour, so the call returns at once, as Black's
+ * OS_SpinWaitCpuCycles does (sdk/asm/func_020879F8.c). */
+void OS_SpinWait(u32 cycles);
+void OS_SpinWait(u32 cycles)
+{
+    (void)cycles;
+}
+
 /* lib/nitro/src/os/os_cache.c */
 void IC_InvalidateAll(void)
 {

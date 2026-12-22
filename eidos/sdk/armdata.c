@@ -456,12 +456,20 @@ static u32 scan_code_pointers(const BwDataImage *img)
 
 void bw_data_withdraw(const BwDataImage *img)
 {
+    bw_data_withdraw_range(img, 0u, 0xFFFFFFFFu);
+}
+
+void bw_data_withdraw_range(const BwDataImage *img, u32 lo, u32 hi)
+{
     u32 i;
 
     for (i = 0; i < img->object_count; i++) {
         const BwDataObject *o = &img->objects[i];
         u8 *flat;
 
+        if (o->addr >= hi || o->addr + o->size <= lo) {
+            continue;
+        }
         /* Registered by this image's last load: the registry answers with
          * the object itself. */
         if (bw_ds_try_ptr(o->addr) != o->host) {

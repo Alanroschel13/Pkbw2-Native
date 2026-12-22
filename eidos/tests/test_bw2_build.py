@@ -133,7 +133,7 @@ class BuildOnPokebw2Test(unittest.TestCase):
         _addr_of, old = gamespell.black2_readers(str(self.root), "b2_us")
         self.assertEqual(old["TCBL_PopFreeTask"], 0x02004190)
         with self.assertRaises(SystemExit):
-            gamespell.black2_readers(str(self.root), "w2_us")
+            gamespell.black2_readers(str(self.root), "b2_jp")
 
     def test_gamespell_port_copy_takes_the_black2_name(self):
         # the port's copy of Black's func_02099999 is Victim's, Black 2's name
@@ -184,12 +184,16 @@ class BuildOnPokebw2Test(unittest.TestCase):
                          {"src/game/arm9/crt0.c"})
 
     def test_table_version(self):
-        os.environ["EIDOS_BW2_VERSION"] = "w2_us"
+        # a version with no committed address table is refused; each version
+        # has its own (bw2_addrmap.table_path)
+        os.environ["EIDOS_BW2_VERSION"] = "b2_jp"
         try:
             with self.assertRaises(SystemExit):
                 closure.Index()
         finally:
             del os.environ["EIDOS_BW2_VERSION"]
+        self.assertEqual(bw2_addrmap.table_path("b2_us").name, "bw2_addrmap.tsv")
+        self.assertEqual(bw2_addrmap.table_path("w2_us").name, "bw2_addrmap_w2_us.tsv")
 
     def test_no_match_by_a_coinciding_address(self):
         self.assertEqual(bootlink.defined_addr(self.idx, "src/c.c", "Victim"), 0x02004100)
@@ -347,6 +351,11 @@ class DataCutTest(unittest.TestCase):
         self.assertIn("extern int Table[4];\n", out)
         self.assertNotIn("3, 4", out)
         self.assertIn("static OSThread OSi_Idle;", out)
+        # a static with a trailing attribute macro, asked for by name
+        unit = "static SNDCommand sCommandArray[256] ATTRIBUTE_ALIGN(32);\nstatic int other;\n"
+        out2, _ = gamecut.cut(unit, {"sCommandArray"}, True)
+        self.assertIn("extern SNDCommand sCommandArray[256] ATTRIBUTE_ALIGN(32);", out2)
+        self.assertIn("static int other;", out2)
         self.assertEqual(out.count("\n"), self.UNIT.count("\n"))
 
     def test_awkward_definitions(self):
@@ -359,9 +368,11 @@ class DataCutTest(unittest.TestCase):
         self.assertEqual(out.count("extern int arm;"), 2)
         self.assertIn("extern int cm;", out)
         self.assertIn("extern u8 al[32] __attribute__((aligned(32)));", out)
-        # an implicit size and a static stay as they are
+        # an implicit size stays as it is; a static a shim defines too is
+        # the shim's (pokebw2's sCommandArray, sdk/bw2/snd_bw2.c)
         self.assertIn("int imp[] = {1, 2};", out)
-        self.assertIn("const static int cs = 1;", out)
+        self.assertIn("extern const int cs;", out)
+        self.assertNotIn("static", out)
         self.assertEqual(out.count("\n"), text.count("\n"))
 
     def test_no_drop_no_change(self):
