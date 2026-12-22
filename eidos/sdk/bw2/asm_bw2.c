@@ -50,6 +50,9 @@ int bw2_lcdc_fill(u32 value, u32 dest, u32 size)
     if (dest < base || dest >= 0x068A4000u || (s32)size <= 0) {
         return 0;
     }
+    /* an STM ignores the address's low bits: whole words, from the word
+     * dest is in (a fill never runs past a bank's last word) */
+    dest &= ~3u;
     end = dest + ((size + 3u) & ~3u);
     for (b = 0; b < 9; b++) {
         u32 lo = base, hi = base + size_of[b];

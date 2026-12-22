@@ -61,6 +61,11 @@ int main(void)
         g_vramcnt[1] = 0x80;
         CHECK(bw2_lcdc_fill(0x11223344u, 0x06820004u, 8) == 1);
         CHECK(g_bank_b[3] == 0x5A && g_bank_b[4] == 0x44 && g_bank_b[11] == 0x11 && g_bank_b[12] == 0x5A);
+        /* an unaligned fill across bank A's end: whole words, none past it */
+        g_vramcnt[0] = 0x80;
+        memset(g_bank_a, 0x5A, sizeof g_bank_a);
+        CHECK(bw2_lcdc_fill(0, 0x0681FFFDu, 8) == 1);
+        CHECK(g_bank_a[0x1FFFB] == 0x5A && g_bank_a[0x1FFFC] == 0 && g_bank_a[0x1FFFF] == 0);
         /* outside the window: not a fill */
         CHECK(bw2_lcdc_fill(0, 0x06000000u, 16) == 0);
     }

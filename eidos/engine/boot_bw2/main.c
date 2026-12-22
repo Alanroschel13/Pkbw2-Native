@@ -605,7 +605,9 @@ static void bw2_audio_frame(void)
 #if defined(EIDOS_BW2_WINDOW)
     if (g_audio != NULL) {
         static s16 buf[2u * BW2_AUDIO_CHUNK];
-        u32 queued = (u32)SDL_GetAudioStreamQueued(g_audio) / 4u, done = 0;
+        int bytes = SDL_GetAudioStreamQueued(g_audio);
+        /* an error reads as an empty queue: the driver keeps moving */
+        u32 queued = bytes > 0 ? (u32)bytes / 4u : 0u, done = 0;
 
         while (queued < BW2_AUDIO_LATENCY && done < 8192u) {
             bw_snd_render(buf, BW2_AUDIO_CHUNK);
