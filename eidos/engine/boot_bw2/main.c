@@ -48,6 +48,12 @@
 #include "install.h"
 #include "picker.h"
 #include "pad.h"
+
+#if !defined(EIDOS_BW2_BUILD)
+#define EIDOS_BW2_BUILD 0
+#endif
+#define BW2_STR2(x) #x
+#define BW2_STR(x) BW2_STR2(x)
 #endif
 
 #if defined(EIDOS_BW2_IS_WHITE2)
@@ -88,7 +94,7 @@ static u32 g_unsupported[2];            /* what the 2D renderer left out */
 /* the debug log of a phone run (bw2_debug_open): its folder, "" when the
  * run writes to its own output */
 static char g_debug_dir[1100];
-static char g_status_left[16], g_status_right[16];   /* frames, fps */
+static char g_status_left[24] = "B" BW2_STR(EIDOS_BW2_BUILD), g_status_right[16];   /* frames, fps */
 static int g_status_gen;
 static SDL_FRect g_screen_rect;
 /* the fingers down, in window coordinates */
@@ -136,6 +142,16 @@ static void bw2_layout(int w, int h)
     g_screen_rect.h = sh;
     g_screen_rect.x = ((float)w - sw) / 2.0f;
     g_screen_rect.y = full > 0 ? 0.0f : ((float)h - sh) / 2.0f;
+    {
+        static int last_w, last_h;
+
+        if (w != last_w || h != last_h) {
+            printf("janela %dx%d: %d imagem(ns) de botoes (retrato %d, lateral %d)\n", w, h, g_npads, full,
+                   side);
+            last_w = w;
+            last_h = h;
+        }
+    }
 }
 
 static void bw2_finger(const SDL_TouchFingerEvent *f, int w, int h, int down)
@@ -389,7 +405,8 @@ static void bw2_debug_open(void)
     if (freopen(path, "a", stderr) != NULL) {
         setvbuf(stderr, NULL, _IONBF, 0);
     }
-    printf("eidos " BW2_TITLE " (" EIDOS_BW2_GAMECODE "): log de depuracao em %s\n", g_debug_dir);
+    printf("eidos " BW2_TITLE " (" EIDOS_BW2_GAMECODE ", build " BW2_STR(EIDOS_BW2_BUILD)
+           "): log de depuracao em %s\n", g_debug_dir);
 }
 
 static void bw2_debug_snapshot(const char *why)
@@ -434,7 +451,7 @@ static void bw2_debug_frame(void)
     {
         unsigned fps = (unsigned)((frame - last_frame) * 1000u / (now - last_ms));
 
-        snprintf(g_status_left, sizeof g_status_left, "F%llu", (unsigned long long)frame);
+        snprintf(g_status_left, sizeof g_status_left, "F%llu B%d", (unsigned long long)frame, EIDOS_BW2_BUILD);
         snprintf(g_status_right, sizeof g_status_right, "%uFPS", fps);
         g_status_gen++;
         if (++seconds % 5 == 0) {

@@ -51,6 +51,7 @@ int main(void) {
      * and the desktop do not */
     assert(bw2_pad_side(2400, 1080) == (2400 - 720) / 2 && bw2_pad_side(1920, 1080) > 0);
     assert(bw2_pad_side(1080, 2400) == 0 && bw2_pad_side(512, 768) == 0);
+    assert(bw2_pad_side(1600, 1200) > 0 && bw2_pad_side_h(1600, 1200) >= BW2_PAD_MIN_H);
     assert(bw2_pad_side_h(2400, 1080) >= BW2_PAD_MIN_H && bw2_pad_side_h(1920, 1080) >= BW2_PAD_MIN_H);
     for (k = 0; k < 4; k++) {
         /* every button can be pressed, LOG too */
