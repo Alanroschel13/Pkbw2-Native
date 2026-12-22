@@ -282,8 +282,11 @@ u32 host_code_index(u32 x)
  * a store.  Only the hooked registers go on: the card's SPI data, the
  * divider and square-root unit (whose operands also run the unit after the
  * store, so its result registers hold the answer when read), and the
- * geometry engine's FIFO, ports and status.  The module's own register
- * stores inside a hook come back here and are let through. */
+ * geometry engine's FIFO, ports and status.  The module's own accesses
+ * inside a hook come back here and are let through (busy).  Its accesses
+ * outside a hook (bw_io_read32 in g3d_hw_flush) run the hook like the
+ * game's: harmless, because phase 1 drains a store's pending word at once,
+ * so no hook ever holds a word for a later access to lose. */
 #define HOST_IN(a, lo, n) ((u32)(a) - (u32)(lo) < (u32)(n))
 void host_io_access(u32 addr, u32 phase)
 {
