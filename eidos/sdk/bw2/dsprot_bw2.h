@@ -37,8 +37,9 @@ const void *bw2_dsprot_code(const char *name);
  * 0x02FFFE00 (HW_ROM_HEADER_BUF) before the game starts; the SDK's
  * CARD_Init copies 0x160 of them to 0x02FFFA80 (HW_CARD_ROM_HEADER), which
  * CARD_GetRomHeader returns and DS Protect reads the chip's capacity from.
- * The header is the player's own (header.bin in the extract).  Called from
- * bw_port_reset.
+ * The header is the player's own (header.bin in the extract).  The ROM
+ * port answers the game's SDK from the same dump.  Called from
+ * bw_port_reset, after bw_ds_reset.
  */
 void bw2_card_boot_reset(void);
 

@@ -279,8 +279,8 @@ u32 host_code_index(u32 x)
  * output checks (tools/wasm2c_patch.py): there the register file is plain
  * linear memory, so the module's access hooks run here, as a native
  * build's translation runs them.  Phase 0 before the access, phase 1 after
- * a store.  Only the hooked registers go on: the card's SPI data, the
- * divider and square-root unit (whose operands also run the unit after the
+ * a store.  Only the hooked registers go on: the card's SPI data and ROM
+ * control (sdk/bw2/dsprot_bw2.c's ROM port), the divider and square-root unit (whose operands also run the unit after the
  * store, so its result registers hold the answer when read), and the
  * geometry engine's FIFO, ports and status.  The module's own accesses
  * inside a hook come back here and are let through (busy).  Its accesses
@@ -293,7 +293,7 @@ void host_io_access(u32 addr, u32 phase)
     static int busy;
     w2c_game *inst;
 
-    if (busy || !(HOST_IN(addr, 0x040001A0u, 4u) || HOST_IN(addr, 0x04000280u, 0x40u)
+    if (busy || !(HOST_IN(addr, 0x040001A0u, 8u) || HOST_IN(addr, 0x04000280u, 0x40u)
                   || HOST_IN(addr, 0x04000400u, 0x2A4u))) {
         return;
     }

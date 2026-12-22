@@ -183,6 +183,75 @@ static void card_load(void)
             (unsigned)g_card.arm9_rom, (unsigned)g_card.capacity);
 }
 
+/*
+ * The same port for the game's own SDK (CARD_Init reads the bytes after the
+ * program, CARDi_ReadRomIDCore the chip ID).  The SDK polls ROMCTRL and
+ * takes one word from the data register each time it shows RDY, so the
+ * access hook on ROMCTRL (dsmem.h) hands over the next word at each poll:
+ * the data register (0x04100010) lies outside the window the wasm build
+ * reports accesses in.  A transfer begins at the first access that finds
+ * START set with none running; one found by the store's own report (sync,
+ * the wasm build's phase 1) waits for the next poll to give its first word.
+ */
+static struct {
+    int active;
+    u32 kind, addr, words;
+} g_game_bus;
+
+static u32 card_word(u32 a);
+
+static void game_bus_access(u32 addr, int sync)
+{
+    u32 ctrl;
+
+    if (addr != REG_ROMCTRL) {
+        return;                           /* the sync call, or a byte past it */
+    }
+    ctrl = bw_io_read32(REG_ROMCTRL);
+    if (!g_game_bus.active) {
+        const u8 *cmd;
+        u32 pc, bytes;
+
+        if (!(ctrl & ROMCTRL_START)) {
+            return;
+        }
+        cmd = (const u8 *)bw_ds_ptr(REG_ROMCMD);
+        pc = (ctrl >> 24) & 7u;
+        bytes = pc == 0 ? 0 : pc == 7u ? 4u : 0x100u << pc;
+        g_game_bus.active = 1;
+        g_game_bus.kind = cmd[0];
+        g_game_bus.addr = ((u32)cmd[1] << 24) | ((u32)cmd[2] << 16) | ((u32)cmd[3] << 8) | cmd[4];
+        g_game_bus.words = bytes / 4u;
+        if (sync) {
+            bw_io_write32(REG_ROMCTRL, ctrl & ~ROMCTRL_RDY);
+            return;
+        }
+    }
+    if (g_game_bus.words == 0) {
+        g_game_bus.active = 0;
+        bw_io_write32(REG_ROMCTRL, ctrl & ~(ROMCTRL_START | ROMCTRL_RDY));
+        return;
+    }
+    if (sync) {
+        return;
+    }
+    {
+        u32 v;
+
+        if (g_game_bus.kind == 0xB7) {
+            v = card_word(g_game_bus.addr);
+            g_game_bus.addr += 4u;
+        } else if (g_game_bus.kind == 0xB8) {
+            v = *(const u32 *)bw_ds_ptr(HW_BOOT_CARD_ID);
+        } else {
+            v = 0;
+        }
+        g_game_bus.words--;
+        memcpy(bw_ds_ptr(REG_CARD_DATA), &v, 4);
+        bw_io_write32(REG_ROMCTRL, ctrl | ROMCTRL_RDY);
+    }
+}
+
 void bw2_card_boot_reset(void)
 {
     u8 *dst = (u8 *)bw_ds_ptr(HW_ROM_HEADER_BUF);
@@ -193,7 +262,9 @@ void bw2_card_boot_reset(void)
     free(g_card.arm7);
     memset(&g_card, 0, sizeof g_card);
     memset(&g_bus, 0, sizeof g_bus);
+    memset(&g_game_bus, 0, sizeof g_game_bus);
     card_load();
+    bw_io_access_hook(REG_ROMCTRL, REG_ROMCTRL + 4u, game_bus_access);
     memset(dst, 0, HW_ROM_HEADER_SIZE);
     if (g_card.header != NULL) {
         memcpy(dst, g_card.header,
