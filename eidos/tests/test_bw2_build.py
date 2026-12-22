@@ -351,6 +351,11 @@ class DataCutTest(unittest.TestCase):
         self.assertIn("extern int Table[4];\n", out)
         self.assertNotIn("3, 4", out)
         self.assertIn("static OSThread OSi_Idle;", out)
+        # a static with a trailing attribute macro, asked for by name
+        unit = "static SNDCommand sCommandArray[256] ATTRIBUTE_ALIGN(32);\nstatic int other;\n"
+        out2, _ = gamecut.cut(unit, {"sCommandArray"}, True)
+        self.assertIn("extern SNDCommand sCommandArray[256] ATTRIBUTE_ALIGN(32);", out2)
+        self.assertIn("static int other;", out2)
         self.assertEqual(out.count("\n"), self.UNIT.count("\n"))
 
     def test_awkward_definitions(self):
@@ -363,9 +368,11 @@ class DataCutTest(unittest.TestCase):
         self.assertEqual(out.count("extern int arm;"), 2)
         self.assertIn("extern int cm;", out)
         self.assertIn("extern u8 al[32] __attribute__((aligned(32)));", out)
-        # an implicit size and a static stay as they are
+        # an implicit size stays as it is; a static a shim defines too is
+        # the shim's (pokebw2's sCommandArray, sdk/bw2/snd_bw2.c)
         self.assertIn("int imp[] = {1, 2};", out)
-        self.assertIn("const static int cs = 1;", out)
+        self.assertIn("extern const int cs;", out)
+        self.assertNotIn("static", out)
         self.assertEqual(out.count("\n"), text.count("\n"))
 
     def test_no_drop_no_change(self):

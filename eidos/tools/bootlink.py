@@ -924,7 +924,10 @@ def plan_game(args, idx, sources, seeds, unlisted, library, shims, shim_addrs, s
             # state, so the copy declares it extern (gamecut.extern_data).
             # Black's src/game units leave such objects to the image's
             # g_ names, so its plan never meets one.
-            for name in sorted(gamecut.data_definitions(text, without_bugfix=True)):
+            # (a static too: pokebw2's snd_command.c keeps sCommandArray
+            # static, and sdk/bw2/snd_bw2.c defines it, so the ARM7's sound
+            # transport knows where the command lists live)
+            for name in sorted(gamecut.data_definitions(text, without_bugfix=True, statics=True)):
                 if name in shims.defines and name not in drop:
                     drop.append(name)
                     data_cut.append("%s %s" % (source, name))

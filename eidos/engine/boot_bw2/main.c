@@ -195,6 +195,8 @@ static void bw2_io16_set(u32 addr, u16 v)
  * interrupt is requested when DISPSTAT asks for it (GX_VBlankIntr).  Without
  * it the game's main loop waited in OS_WaitIrq for good after its first
  * pass, and nothing was ever drawn. */
+void bw_bw2_snd_bind(void);
+
 static void bw2_vblank(void *user)
 {
     u16 dispstat = bw2_io16(BW2_REG_DISPSTAT);
@@ -253,6 +255,9 @@ int main(int argc, char **argv)
     /* The overlays load through FS_LoadOverlay like the game's own. */
     bw_ovl_install(&bw_ovl_set_bw2, sizeof(void *) > 4 ? BW_DATA_ALLOW_UNRELOCATED : 0);
     bw_port_reset();
+    /* the ARM7's sound transport finds the ARM9's command lists in the
+     * port's sCommandArray (sdk/bw2/snd_bw2.c) */
+    bw_bw2_snd_bind();
     bw_input_reset();
     g3d_hw_reset();
     bw_boot_link_init();
