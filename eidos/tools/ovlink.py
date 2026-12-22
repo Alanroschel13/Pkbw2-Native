@@ -3028,6 +3028,20 @@ class Link:
                             "overlay" if self.al.in_any_window(a) else "other")
             port = self.port_object_at(a) if a >= CONST_LIMIT else None
             if n in conflicts and a >= CONST_LIMIT and port is None:
+                # pokebw2: a table named in an initialiser that another
+                # overlay defines in C (script_plugin.c's SCRIPT_PLUGIN_TABLE
+                # names ov050..ov068's command tables) is that overlay's
+                # object, not a cell filled from the window's raw words: those
+                # hold the ROM's ARM addresses of the commands, and VM_Run
+                # called one (an invalid call_indirect).
+                other = (self._other_overlay_object(st, n, a)
+                         if self.al.CONFIG_INDEX else None)
+                if other is not None:
+                    e["bind"] = "HOST"
+                    e["host"] = other
+                    e["size"] = 0
+                    st.renames[n] = other[0]
+                    continue
                 nxt = [b for b in bounds if b > a]
                 size = min((nxt[0] - a) if nxt else 0x100, 0x1000)
                 e["bind"] = "OBJECT"
