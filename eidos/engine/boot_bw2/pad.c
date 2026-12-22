@@ -39,13 +39,13 @@ int bw2_pad_side(int win_w, int win_h)
 {
     int side;
 
-    if (win_h <= 0 || (long long)win_w * 10 < (long long)win_h * 16) {
-        return 0;               /* not a phone's landscape window */
+    if (win_h <= 0 || win_w <= win_h) {
+        return 0;               /* not a landscape window */
     }
     side = (win_w - win_h * 2 / 3) / 2;
-    /* a side narrower than a quarter of the height has no room for the
-     * cross at a size a thumb finds */
-    return side * 4 >= win_h ? side : 0;
+    /* a side narrower than a fifth of the height has no room for the
+     * cross at a size a thumb finds (a 4:3 tablet has a third) */
+    return side * 5 >= win_h ? side : 0;
 }
 
 int bw2_pad_side_h(int win_w, int win_h)
