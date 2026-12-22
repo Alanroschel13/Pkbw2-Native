@@ -47,7 +47,14 @@ u32 bw2_pad_hit(int part, int h, float x, float y);
 /* A picture, RGBA, its part's width x h; the buttons in `pressed` lit.
  * `left` and `right` (may be NULL) are short status texts (the full
  * picture: either side of START/SELECT; the left side picture: both, above
- * SELECT): digits, space and the letters A B C E F G L O P R S T X Y. */
+ * SELECT): digits, space, ':' and the letters A-I L-P R-V X Y. */
 void bw2_pad_draw(int part, u8 *rgba, int h, u32 pressed, const char *left, const char *right);
+
+/* The debug menu the LOG button opens: a picture w x h, RGBA, the title
+ * in the band above the rows and one row of BW2_MENU_ROW pixels an item
+ * from BW2_MENU_TOP, `sel` lit.  The font's letters, digits, space and ':'. */
+#define BW2_MENU_TOP 36
+#define BW2_MENU_ROW 44
+void bw2_menu_draw(u8 *rgba, int w, int h, const char *title, const char *const *items, int n, int sel);
 
 #endif

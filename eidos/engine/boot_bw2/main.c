@@ -92,6 +92,14 @@ typedef struct Bw2PadPic {
 static Bw2PadPic g_pads[2];
 static int g_npads;
 static u32 g_lit;                       /* the buttons held this frame */
+/* The debug menu (the LOG button): open, the lit row, and whether the log
+ * takes the state every second (and a screenshot every 10). */
+static int g_menu, g_menu_sel, g_rec;
+static int g_menu_release;      /* closed: the game waits for every release */
+static SDL_Texture *g_menu_tex;
+static u8 g_menu_px[256 * 192 * 4];
+static int g_menu_drawn = -1;
+#define BW2_MENU_ITEMS 3
 static u32 g_unsupported[2];            /* what the 2D renderer left out */
 /* the debug log of a phone run (bw2_debug_open): its folder, "" when the
  * run writes to its own output */
@@ -303,12 +311,66 @@ static void bw2_window_input(void)
     g_lit = in.buttons;
     {
         static u32 held;
-        u32 log = in.buttons & BW2_PAD_LOG;
+        static int touched;
+        u32 edge = in.buttons & ~held;
 
-        if (log && !held) {
-            bw2_debug_snapshot("o botao LOG");
+        held = in.buttons;
+        if (edge & BW2_PAD_LOG) {
+            g_menu = !g_menu;
+            g_menu_sel = 0;
+        } else if (g_menu) {
+            int choose = -1;
+
+            if (edge & BW_KEY_UP) {
+                g_menu_sel = (g_menu_sel + BW2_MENU_ITEMS - 1) % BW2_MENU_ITEMS;
+            }
+            if (edge & BW_KEY_DOWN) {
+                g_menu_sel = (g_menu_sel + 1) % BW2_MENU_ITEMS;
+            }
+            if (edge & BW_KEY_A) {
+                choose = g_menu_sel;
+            }
+            if (edge & BW_KEY_B) {
+                g_menu = 0;
+            }
+            /* a tap on a row of the menu, which covers the lower screen */
+            if (in.touch && !touched && in.touch_y >= BW2_MENU_TOP) {
+                int row = (in.touch_y - BW2_MENU_TOP) / BW2_MENU_ROW;
+
+                if (row < BW2_MENU_ITEMS) {
+                    g_menu_sel = row;
+                    choose = row;
+                }
+            }
+            switch (choose) {
+            case 0:
+                bw2_debug_snapshot("menu: salvar log e tela");
+                break;
+            case 1:
+                g_rec = !g_rec;
+                printf("--- menu: gravacao continua %s: frame %llu\n", g_rec ? "ligada" : "desligada",
+                       (unsigned long long)eidos_frame_count(&g_loop));
+                break;
+            case 2:
+                g_menu = 0;
+                break;
+            default:
+                break;
+            }
         }
-        held = log;
+        touched = in.touch;
+    }
+    if (!g_menu && g_menu_release && (in.buttons & ~BW2_PAD_LOG) == 0 && !in.touch) {
+        g_menu_release = 0;
+    }
+    if (g_menu) {
+        g_menu_release = 1;
+    }
+    if (g_menu || g_menu_release) {
+        /* the game sees nothing while the menu is open, nor the press that
+         * closed it until it is let go */
+        in.buttons = 0;
+        in.touch = 0;
     }
     in.buttons &= ~BW2_PAD_LOG;
     bw_input_set_host(&in);
@@ -343,6 +405,33 @@ static void bw2_window_present(void)
             SDL_RenderTexture(g_renderer, p->tex, &src, &p->rect);
         }
     }
+    if (g_menu) {
+        static const char *const title = "MENU DE DEPURACAO";
+        const char *items[BW2_MENU_ITEMS] = {
+            "SALVAR LOG E TELA", NULL, "FECHAR",
+        };
+        int state = g_menu_sel | (g_rec << 4);
+        SDL_FRect lower = { g_screen_rect.x, g_screen_rect.y + g_screen_rect.h / 2.0f,
+                            g_screen_rect.w, g_screen_rect.h / 2.0f };
+
+        items[1] = g_rec ? "GRAVAR: LIGADO" : "GRAVAR: DESLIGADO";
+        if (g_menu_tex == NULL) {
+            g_menu_tex = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_RGBA32,
+                                           SDL_TEXTUREACCESS_STREAMING, 256, 192);
+            if (g_menu_tex != NULL) {
+                SDL_SetTextureScaleMode(g_menu_tex, SDL_SCALEMODE_NEAREST);
+            }
+            g_menu_drawn = -1;
+        }
+        if (g_menu_tex != NULL) {
+            if (state != g_menu_drawn) {
+                bw2_menu_draw(g_menu_px, 256, 192, title, items, BW2_MENU_ITEMS, g_menu_sel);
+                SDL_UpdateTexture(g_menu_tex, NULL, g_menu_px, 256 * 4);
+                g_menu_drawn = state;
+            }
+            SDL_RenderTexture(g_renderer, g_menu_tex, NULL, &lower);
+        }
+    }
     SDL_RenderPresent(g_renderer);
     /* about 60 frames a second */
     now = SDL_GetTicks();
@@ -364,6 +453,26 @@ static void bw2_log_regs(FILE *out)
             (unsigned)bw_io_read16(0x0400000Cu), (unsigned)bw_io_read16(0x0400000Eu),
             (unsigned)bw_io_read16(0x04000050u), (unsigned)bw_io_read16(0x04000054u),
             (unsigned)g_unsupported[0], (unsigned)g_unsupported[1]);
+    {
+        const BwArm7TpState *tp = bw_arm7_tp_state();
+        BwInputState in;
+
+        bw_input_current(&in);
+        fprintf(out, "tp: auto %d freq %u words %u requests %u samples %u dropped %u"
+                " toque %d (%d,%d)\n", tp->auto_on, (unsigned)tp->frequence,
+                (unsigned)tp->words, (unsigned)tp->requests, (unsigned)tp->samples,
+                (unsigned)tp->dropped, in.touch, in.touch_x, in.touch_y);
+        {
+            const u8 *c = (const u8 *)bw_ds_ptr(0x02FFFCD8u);
+            BwArm7TpCalibration k;
+
+            bw_arm7_tp_calibration(&k);
+            fprintf(out, "tp: calibracao RAM %u,%u->%u,%u %u,%u->%u,%u; painel %d,%d->%d,%d\n",
+                    (unsigned)(c[0] | c[1] << 8), (unsigned)(c[2] | c[3] << 8), c[4], c[5],
+                    (unsigned)(c[6] | c[7] << 8), (unsigned)(c[8] | c[9] << 8), c[10], c[11],
+                    (int)k.raw_x1, (int)k.raw_y1, (int)k.dx1, (int)k.dy1);
+        }
+    }
 }
 
 /* ------------------------------------------------------------------ */
@@ -460,6 +569,15 @@ static void bw2_debug_frame(void)
             printf("frame %llu  %u fps  teclas %04x  dispcnt %08x/%08x\n", (unsigned long long)frame,
                    fps, (unsigned)g_lit, (unsigned)bw_io_read32(0x04000000u),
                    (unsigned)bw_io_read32(0x04001000u));
+        }
+        /* the menu's continuous recording: the state every second, a
+         * screenshot every 10 */
+        if (g_rec) {
+            printf("frame %llu  %u fps  teclas %04x\n", (unsigned long long)frame, fps, (unsigned)g_lit);
+            bw2_log_regs(stdout);
+            if (seconds % 10 == 0) {
+                bw2_debug_snapshot("gravacao continua");
+            }
         }
     }
     last_ms = now;
