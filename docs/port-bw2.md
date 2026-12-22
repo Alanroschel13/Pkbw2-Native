@@ -625,6 +625,12 @@ demo do logo. O que foi preciso para chegar lá:
   ao `ovl_boot_data.txt` uma terceira coluna com o objeto compilado do overlay (`ov162_TITLE_PROC_FUNCTIONS`), e o
   `bootlink.py` renomeia o nome para ele: o boot lê o mesmo objeto que o código do overlay usa. Sem a terceira
   coluna, o comportamento anterior (constante de link no endereço DS) é mantido.
+- **Som:** o ARM7 de mentira só confirma as listas de comandos do ARM9 (`finishCommandTag`) com o driver instalado,
+  então o alvo de plataforma do BW2 compila `sdk/arm7/snd.c` com `BW_ARM7_SND_DRIVER=1`, como a biblioteca. O
+  transporte acha cada lista pelos bits baixos do endereço, dentro de um pool. O do Black é o endereço DS do
+  `sCommandArray`, mas o do pokebw2 é um `static` compilado. Por isso `sdk/bw2/snd_bw2.c` define o array (o corte
+  passa a aceitar um estático que um shim define, `gamecut.data_definitions(statics=True)`) e liga o pool a ele.
+  Sem isso, a demo do logo travava no `SND_WaitForCommandProc`.
 - **Captura sem janela:** `EIDOS_BW2_SHOT=<arquivo.ppm>` grava as duas telas no último frame de uma execução com
   limite. `EIDOS_BW2_REGS=1` imprime DISPCNT, brilho mestre, POWCNT e VRAMCNT nesse momento.
 

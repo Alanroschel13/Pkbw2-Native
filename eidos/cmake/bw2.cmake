@@ -375,7 +375,12 @@ if((CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_SYSTEM_NAME STREQUAL "WASI")
     # the port's sources (_bw2_platform_sources above, the shims)
     add_library(eidos_bw2_boot_platform OBJECT ${_bw2_platform_sources})
     set_target_properties(eidos_bw2_boot_platform PROPERTIES C_STANDARD 11 C_EXTENSIONS ON)
-    target_compile_definitions(eidos_bw2_boot_platform PRIVATE _DEFAULT_SOURCE EIDOS_FAMILY_BW2)
+    # BW_ARM7_SND_DRIVER: the sound transport installs the engine/audio
+    # driver at ARM7 power-on, as in the eidos library (CMakeLists.txt).
+    # Without it no driver ran the lists, finishCommandTag never moved, and
+    # SND_WaitForCommandProc waited for good (the logo demo's BGM stop).
+    target_compile_definitions(eidos_bw2_boot_platform PRIVATE _DEFAULT_SOURCE EIDOS_FAMILY_BW2
+        BW_ARM7_SND_DRIVER=1)
     # Black's spellings of game functions take their Black 2 names here too
     # (the port wrappers force the same header in): the plan cuts the unit's
     # function by the shim's address, so the shim must export that name.
