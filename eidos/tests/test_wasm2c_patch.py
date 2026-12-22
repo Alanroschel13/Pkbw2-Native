@@ -11,7 +11,8 @@ TOOL = os.path.join(ROOT, "tools", "wasm2c_patch.py")
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import wasm2c_patch  # noqa: E402
 
-HEADER = "/* head */\n" + wasm2c_patch.OLD + "\n/* mid */\n" + wasm2c_patch.OLD_STORE + \
+HEADER = "/* head */\n" + wasm2c_patch.OLD + "\n/* mid */\n" + wasm2c_patch.OLD_LOAD + \
+    "\n  DEF_MEM_CHECKS0(name, _, t1, return, t3)\n" + wasm2c_patch.OLD_STORE + \
     "\n  DEF_MEM_CHECKS1(name, _, t1, , void, t2)\n/* tail */\n"
 
 
@@ -29,7 +30,8 @@ class Wasm2cPatchTest(unittest.TestCase):
         rc, out = self.run_tool(HEADER)
         self.assertEqual(rc, 0)
         self.assertEqual(out.count("host_code_index(x)"), 1)
-        self.assertEqual(out.count("host_cp_store((u32)addr)"), 1)
+        self.assertEqual(out.count("HOST_IO(addr, 0u);"), 2)
+        self.assertEqual(out.count("HOST_IO(addr, 1u);"), 1)
         rc2, again = self.run_tool(out)
         self.assertEqual((rc2, again), (0, out))
 
@@ -37,7 +39,8 @@ class Wasm2cPatchTest(unittest.TestCase):
         half = HEADER.replace(wasm2c_patch.OLD, wasm2c_patch.NEW)
         rc, out = self.run_tool(half)
         self.assertEqual(rc, 0)
-        self.assertEqual(out.count("host_cp_store((u32)addr)"), 1)
+        self.assertEqual(out.count("HOST_IO(addr, 0u);"), 2)
+        self.assertEqual(out.count("HOST_IO(addr, 1u);"), 1)
         self.assertEqual(out.count("host_code_index(x)"), 1)
 
     def test_other_shape_refused_untouched(self):

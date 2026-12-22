@@ -13,13 +13,15 @@ an index in that space first goes through host_code_index (host/main.c),
 which asks the module (sdk/plat_crash.c, bw_code_index) for the function's
 real index.  Every other index costs one compare.
 
-A second change: a store into the divider and square-root unit's operand
-registers (DIVCNT .. SQRT_PARAM, 0x04000280-0x040002BF) runs the unit
-(host_cp_store, host/main.c; sdk/cp.c, bw_cp_store).  A native build
-computes the unit when the game's access is translated; in the wasm32 build
-the game's I/O registers are plain linear memory, so without this every
-FX_Div, FX_Sqrt, VEC_Normalize, MTX_Perspective and the touch calibration
-read a result that was never computed.  Every other store costs one compare.
+A second change: a load or store of the game's between 0x040001A0 and
+0x040006A4 calls host_io_access (host/main.c) before it, and a store also
+after it; the host passes the hooked registers to the module
+(sdk/dsmem.c, bw_io_wasm_access; sdk/cp.c, bw_cp_store).  A native build
+runs the I/O access hooks when the game's access is translated; in the
+wasm32 build the register file is plain linear memory, so without this
+the geometry engine never saw a command (no 3D at all), and FX_Div,
+FX_Sqrt, VEC_Normalize, MTX_Perspective and the touch calibration read a
+divider result never computed.  Every other access costs one compare.
 Standard library only.
 """
 
@@ -56,6 +58,24 @@ void host_indirect_mismatch(const char *caller, void *target);
 #endif"""
 
 
+OLD_LOAD = """#define DEFINE_LOAD(name, t1, t2, t3, force_read)                      \\
+  static inline t3 name##_unchecked(wasm_rt_memory_t* mem, u64 addr) { \\
+    t1 result;                                                         \\
+    wasm_rt_memcpy(&result, MEM_ADDR_MEMOP(mem, addr, sizeof(t1)),     \\"""
+
+NEW_LOAD = """/* tools/wasm2c_patch.py: an access to a hooked I/O register runs its hook */
+void host_io_access(u32 addr, u32 phase);
+#define HOST_IO_LO 0x040001A0u
+#define HOST_IO_HI 0x040006A4u
+#define HOST_IO(addr, phase) \\
+  (UNLIKELY((u32)(addr) - HOST_IO_LO < HOST_IO_HI - HOST_IO_LO) \\
+       ? host_io_access((u32)(addr), (phase)) : (void)0)
+#define DEFINE_LOAD(name, t1, t2, t3, force_read)                      \\
+  static inline t3 name##_unchecked(wasm_rt_memory_t* mem, u64 addr) { \\
+    t1 result;                                                         \\
+    HOST_IO(addr, 0u);                                                 \\
+    wasm_rt_memcpy(&result, MEM_ADDR_MEMOP(mem, addr, sizeof(t1)),     \\"""
+
 OLD_STORE = """#define DEFINE_STORE(name, t1, t2)                                     \\
   static inline void name##_unchecked(wasm_rt_memory_t* mem, u64 addr, \\
                                       t2 value) {                      \\
@@ -64,18 +84,14 @@ OLD_STORE = """#define DEFINE_STORE(name, t1, t2)                               
                    sizeof(t1));                                        \\
   }                                                                    \\"""
 
-NEW_STORE = """/* tools/wasm2c_patch.py: a store to the divider's operands runs it */
-void host_cp_store(u32 addr);
-#define HOST_CP_LO 0x04000280u
-#define HOST_CP_HI 0x040002C0u
-#define DEFINE_STORE(name, t1, t2)                                     \\
+NEW_STORE = """#define DEFINE_STORE(name, t1, t2)                                     \\
   static inline void name##_unchecked(wasm_rt_memory_t* mem, u64 addr, \\
                                       t2 value) {                      \\
     t1 wrapped = (t1)value;                                            \\
+    HOST_IO(addr, 0u);                                                 \\
     wasm_rt_memcpy(MEM_ADDR_MEMOP(mem, addr, sizeof(t1)), &wrapped,    \\
                    sizeof(t1));                                        \\
-    if (UNLIKELY((u32)addr - HOST_CP_LO < HOST_CP_HI - HOST_CP_LO))    \\
-      host_cp_store((u32)addr);                                        \\
+    HOST_IO(addr, 1u);                                                 \\
   }                                                                    \\"""
 
 
@@ -85,6 +101,7 @@ def main():
     path = sys.argv[1]
     text = open(path, encoding="utf-8").read()
     for old, new, what in ((OLD, NEW, "CALL_INDIRECT"),
+                           (OLD_LOAD, NEW_LOAD, "DEFINE_LOAD"),
                            (OLD_STORE, NEW_STORE, "DEFINE_STORE")):
         if new in text:
             continue
