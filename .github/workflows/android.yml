@@ -340,6 +340,8 @@ jobs:
     # beside eidos (application id org.projectholon.eidos.w2).
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    permissions:
+      contents: write     # the test release below
     env:
       POKEBW2_REV: 0d9be105b563c48dbff260a1e8d2e127f91ae35b
     steps:
@@ -389,3 +391,19 @@ jobs:
           name: eidos-white2-debug
           path: eidos/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+      # The same APK as a test pre-release (tag w2-teste), replaced by every
+      # run of this repository's own branches: the GitHub app shows releases
+      # (not artifacts), so the phone downloads it from there. Not for forks,
+      # whose token cannot write.
+      - name: Publish the test release
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          apk=build/eidos-white2.apk
+          cp eidos/android/app/build/outputs/apk/debug/app-debug.apk "$apk"
+          sha="${{ github.event.pull_request.head.sha || github.sha }}"
+          gh release delete w2-teste --yes --cleanup-tag -R "$GITHUB_REPOSITORY" || true
+          gh release create w2-teste "$apk" -R "$GITHUB_REPOSITORY" --prerelease --target "$sha" \
+            --title "eidos White 2 (teste)" \
+            --notes "APK de teste do commit $sha. Na primeira abertura, escolha a sua ROM do Pokémon White 2 (.nds). O APK não leva dados do jogo."
