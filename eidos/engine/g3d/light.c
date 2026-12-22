@@ -152,7 +152,10 @@ u16 g3d_light_normal(const G3dLight *l, const G3dMtx *vec, u32 param,
         if (sh < 0) {
             sh = 0;
         }
-        sh = (sh * sh) >> 12;
+        /* squared unsigned: a vector far from unit length overflows here,
+         * and a signed overflow would let the compiler drop the check
+         * below (no -fwrapv in a plain build) */
+        sh = (s64)(((u64)sh * (u64)sh) >> 12);
         if (l->use_table) {
             s64 idx = sh >> 5;
 

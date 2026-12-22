@@ -638,7 +638,7 @@ demo do logo. O que foi preciso para chegar lá:
 - **Toques programados:** `EIDOS_BW2_INPUT="1300 press START 6;1450 press A 6"` é o script do `sdk/input.h`, com
   `;` entre as linhas, para uma execução sem ninguém nas teclas.
 - **No celular:** sem raiz de dados, ou com as opções que o host do Android passa, o runner procura a extração do
-  jogador em `<EIDOS_HOME>/extract-bw2`. Na primeira vez, abre o seletor de arquivos do sistema para a ROM, confere
+  jogador em `<EIDOS_HOME>/extract-bw2-<código>` (por exemplo `extract-bw2-IRDO`). Na primeira vez, abre o seletor de arquivos do sistema para a ROM, confere
   o código do cartucho da versão compilada (IRDO no White 2, IREO no Black 2) e extrai de forma atômica
   (`install/`). Numa janela em retrato, os botões do DS ficam na tela, abaixo das duas telas
   (`engine/boot_bw2/pad.c`, testado em `tests/test_bw2_pad.py`). Um dedo na tela de baixo é a caneta.

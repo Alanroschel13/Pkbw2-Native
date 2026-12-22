@@ -431,7 +431,7 @@ static int bw2_progress(void *ctx, u32 done, u32 total, const char *what)
 }
 
 /*
- * The data root of the player's extraction, <EIDOS_HOME>/extract-bw2/data
+ * The data root of the player's extraction, <EIDOS_HOME>/extract-bw2-<game code>/data
  * (EIDOS_HOME is the app's own folder on a phone: host/main.c).  The
  * first run asks for the ROM with the system's file dialog, checks it is
  * the game this build is for and extracts it (install/install.h: atomic,
@@ -446,7 +446,9 @@ static int bw2_install(char *data, size_t n)
     if (home == NULL || home[0] == '\0') {
         home = ".";
     }
-    snprintf(root, sizeof root, "%s/extract-bw2", home);
+    /* one folder per cartridge: a Black 2 build never runs on White 2's
+     * extraction, nor the other way round */
+    snprintf(root, sizeof root, "%s/extract-bw2-" EIDOS_BW2_GAMECODE, home);
     snprintf(data, n, "%s/data", root);
     snprintf(manifest, sizeof manifest, "%s/eidos_manifest.json", root);
     if (bw_path_kind_utf8(manifest) == BW_PATH_FILE) {
