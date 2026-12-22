@@ -642,6 +642,15 @@ demo do logo. O que foi preciso para chegar lá:
   o código do cartucho da versão compilada (IRDO no White 2, IREO no Black 2) e extrai de forma atômica
   (`install/`). Numa janela em retrato, os botões do DS ficam na tela, abaixo das duas telas
   (`engine/boot_bw2/pad.c`, testado em `tests/test_bw2_pad.py`). Um dedo na tela de baixo é a caneta.
+- **Paisagem:** o app do eidos trava o celular deitado (manifest e host). Nesse caso as duas telas ficam empilhadas
+  no meio, com a cruz, L e SELECT à esquerda e A/B/X/Y, R, START e LOG à direita (`BW2_PAD_LEFT/RIGHT`). No
+  primeiro teste no aparelho, o layout só existia em retrato: o jogo ficou pequeno, sem botões, e a abertura branca
+  nunca avançava porque não havia como apertar START.
+- **Log de depuração:** no celular, `Documents/eidos/w2-debug/log.txt` (com o acesso a todos os arquivos; senão,
+  a pasta do app) recebe a saída e os erros do jogo, mais uma linha a cada 5 segundos com frame, FPS, teclas e
+  DISPCNT. O log da execução anterior fica em `log.last.txt`. O botão LOG grava o estado e uma captura
+  (`shot-NNN.bmp`). A contagem de frames e o FPS aparecem embaixo dos botões. O host deixa o `stdout` com buffer
+  por linha no celular, para um jogo que trava manter as últimas linhas no arquivo.
 - **APK:** o job `bw2-apk` do CI compila o módulo do White 2 e roda
   `android/build.py --app-id org.projectholon.eidos.w2 --app-name "eidos White 2"`, que instala ao lado do eidos
   do BW1. O artefato é `eidos-white2-debug`. Ele não leva dados do jogo: a ROM é do jogador.

@@ -638,6 +638,9 @@ static char **mobile_args(int *argc)
             }
         }
         setvbuf(stderr, NULL, _IONBF, 0);
+        /* the game's output (the host writes it: host/wasi.c) line by line:
+         * a game that stops dead keeps its last lines in the file */
+        setvbuf(stdout, NULL, _IOLBF, 0);
     }
     /* The app's own folder is the eidos home (extract/, extract-white/, config.txt).  The user folder
      * (profiles/Black and profiles/White) is the player's folder (public_user_dir), where the profiles of the

@@ -70,15 +70,27 @@ static SDL_Renderer *g_renderer;
 static SDL_Texture *g_texture;
 static u8 g_screens[256 * 384 * 4];
 static u64 g_next_ms;
-/* a portrait window (a phone): the buttons under the screens (pad.h) */
-static SDL_Texture *g_pad_tex;
-static u8 g_pad_px[BW2_PAD_W * BW2_PAD_MAX_H * 4];
-static int g_pad_h;                     /* the picture's height, 0: none */
-static u32 g_pad_drawn = 0xFFFFFFFFu;   /* the buttons lit in the picture */
-static int g_pad_drawn_h;
+/* a phone's window: the buttons (pad.h), one picture under the screens in
+ * portrait, one either side of them in landscape (the eidos app turns
+ * phones landscape) */
+typedef struct Bw2PadPic {
+    int part, h;                        /* pad.h's part, its height (0: none) */
+    SDL_FRect rect;                     /* where it shows */
+    SDL_Texture *tex;
+    u32 drawn;                          /* the buttons lit in the picture */
+    int drawn_h, drawn_gen;
+    u8 px[BW2_PAD_W * BW2_PAD_MAX_H * 4];
+} Bw2PadPic;
+static Bw2PadPic g_pads[2];
+static int g_npads;
 static u32 g_lit;                       /* the buttons held this frame */
 static u32 g_unsupported[2];            /* what the 2D renderer left out */
-static SDL_FRect g_screen_rect, g_pad_rect;
+/* the debug log of a phone run (bw2_debug_open): its folder, "" when the
+ * run writes to its own output */
+static char g_debug_dir[1100];
+static char g_status_left[16], g_status_right[16];   /* frames, fps */
+static int g_status_gen;
+static SDL_FRect g_screen_rect;
 /* the fingers down, in window coordinates */
 #define BW2_FINGERS 10
 static struct { SDL_FingerID id; float x, y; int down; } g_fingers[BW2_FINGERS];
@@ -87,16 +99,33 @@ static struct { SDL_FingerID id; float x, y; int down; } g_fingers[BW2_FINGERS];
 static void bw2_layout(int w, int h)
 {
     float sh, sw;
+    int full = bw2_pad_height(w, h), side = bw2_pad_side(w, h);
 
-    g_pad_h = bw2_pad_height(w, h);
-    if (g_pad_h > 0) {
-        g_pad_rect.w = (float)w;
-        g_pad_rect.h = (float)g_pad_h * (float)w / (float)BW2_PAD_W;
-        g_pad_rect.x = 0.0f;
-        g_pad_rect.y = (float)h - g_pad_rect.h;
-        sh = g_pad_rect.y;
-    } else {
-        sh = (float)h;
+    g_npads = 0;
+    sh = (float)h;
+    if (full > 0) {
+        Bw2PadPic *p = &g_pads[g_npads++];
+
+        p->part = BW2_PAD_FULL;
+        p->h = full;
+        p->rect.w = (float)w;
+        p->rect.h = (float)full * (float)w / (float)BW2_PAD_W;
+        p->rect.x = 0.0f;
+        p->rect.y = (float)h - p->rect.h;
+        sh = p->rect.y;
+    } else if (side > 0) {
+        int i;
+
+        for (i = 0; i < 2; i++) {
+            Bw2PadPic *p = &g_pads[g_npads++];
+
+            p->part = i == 0 ? BW2_PAD_LEFT : BW2_PAD_RIGHT;
+            p->h = bw2_pad_side_h(w, h);
+            p->rect.w = (float)side;
+            p->rect.h = (float)p->h * (float)side / (float)BW2_PAD_SIDE_W;
+            p->rect.x = i == 0 ? 0.0f : (float)(w - side);
+            p->rect.y = ((float)h - p->rect.h) / 2.0f;
+        }
     }
     sw = sh * 2.0f / 3.0f;
     if (sw > (float)w) {
@@ -106,7 +135,7 @@ static void bw2_layout(int w, int h)
     g_screen_rect.w = sw;
     g_screen_rect.h = sh;
     g_screen_rect.x = ((float)w - sw) / 2.0f;
-    g_screen_rect.y = g_pad_h > 0 ? 0.0f : ((float)h - sh) / 2.0f;
+    g_screen_rect.y = full > 0 ? 0.0f : ((float)h - sh) / 2.0f;
 }
 
 static void bw2_finger(const SDL_TouchFingerEvent *f, int w, int h, int down)
@@ -146,17 +175,25 @@ static int bw2_window_open(void)
     g_texture = g_renderer != NULL ? SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_RGBA32,
                                                        SDL_TEXTUREACCESS_STREAMING, 256, 384)
                                    : NULL;
-    g_pad_tex = g_renderer != NULL ? SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_RGBA32,
-                                                       SDL_TEXTUREACCESS_STREAMING, BW2_PAD_W,
-                                                       BW2_PAD_MAX_H)
-                                   : NULL;
-    if (g_texture == NULL || g_pad_tex == NULL) {
+    {
+        int i;
+
+        for (i = 0; i < 2 && g_renderer != NULL; i++) {
+            /* as wide as the full picture: a side one uses its left part */
+            g_pads[i].tex = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_RGBA32,
+                                              SDL_TEXTUREACCESS_STREAMING, BW2_PAD_W, BW2_PAD_MAX_H);
+            g_pads[i].drawn_gen = -1;
+        }
+    }
+    if (g_texture == NULL || g_pads[0].tex == NULL || g_pads[1].tex == NULL) {
         fprintf(stderr, "eidos_bw2_boot: no window: %s\n", SDL_GetError());
         return -1;
     }
     SDL_SetTextureScaleMode(g_texture, SDL_SCALEMODE_NEAREST);
     return 0;
 }
+
+static void bw2_debug_snapshot(const char *why);
 
 /* The host's buttons and stylus for the next frame. */
 static void bw2_window_input(void)
@@ -216,11 +253,25 @@ static void bw2_window_input(void)
             px = mx;
             py = my;
         }
-        if (g_pad_h > 0 && py >= g_pad_rect.y) {
-            float s = (float)BW2_PAD_W / g_pad_rect.w;
+        {
+            int k, on_pad = 0;
 
-            in.buttons |= bw2_pad_hit(g_pad_h, (px - g_pad_rect.x) * s, (py - g_pad_rect.y) * s);
-        } else if (!in.touch && px >= g_screen_rect.x && px < g_screen_rect.x + g_screen_rect.w) {
+            for (k = 0; k < g_npads; k++) {
+                const Bw2PadPic *p = &g_pads[k];
+
+                if (px >= p->rect.x && px < p->rect.x + p->rect.w && py >= p->rect.y
+                    && py < p->rect.y + p->rect.h) {
+                    float sc = (float)(p->part == BW2_PAD_FULL ? BW2_PAD_W : BW2_PAD_SIDE_W) / p->rect.w;
+
+                    in.buttons |= bw2_pad_hit(p->part, p->h, (px - p->rect.x) * sc, (py - p->rect.y) * sc);
+                    on_pad = 1;
+                }
+            }
+            if (on_pad) {
+                continue;
+            }
+        }
+        if (!in.touch && px >= g_screen_rect.x && px < g_screen_rect.x + g_screen_rect.w) {
             int x = (int)((px - g_screen_rect.x) * 256.0f / g_screen_rect.w);
             int y = (int)((py - g_screen_rect.y) * 384.0f / g_screen_rect.h) - 192;
 
@@ -232,6 +283,16 @@ static void bw2_window_input(void)
         }
     }
     g_lit = in.buttons;
+    {
+        static u32 held;
+        u32 log = in.buttons & BW2_PAD_LOG;
+
+        if (log && !held) {
+            bw2_debug_snapshot("o botao LOG");
+        }
+        held = log;
+    }
+    in.buttons &= ~BW2_PAD_LOG;
     bw_input_set_host(&in);
 }
 
@@ -245,17 +306,24 @@ static void bw2_window_present(void)
     SDL_SetRenderDrawColor(g_renderer, 0, 0, 0, 255);
     SDL_RenderClear(g_renderer);
     SDL_RenderTexture(g_renderer, g_texture, NULL, &g_screen_rect);
-    if (g_pad_h > 0) {
-        u32 lit = g_lit;
-        SDL_FRect src = { 0.0f, 0.0f, (float)BW2_PAD_W, (float)g_pad_h };
+    {
+        int k;
 
-        if (lit != g_pad_drawn || g_pad_h != g_pad_drawn_h) {
-            bw2_pad_draw(g_pad_px, g_pad_h, lit);
-            SDL_UpdateTexture(g_pad_tex, NULL, g_pad_px, BW2_PAD_W * 4);
-            g_pad_drawn = lit;
-            g_pad_drawn_h = g_pad_h;
+        for (k = 0; k < g_npads; k++) {
+            Bw2PadPic *p = &g_pads[k];
+            int pw = p->part == BW2_PAD_FULL ? BW2_PAD_W : BW2_PAD_SIDE_W;
+            SDL_Rect area = { 0, 0, pw, p->h };
+            SDL_FRect src = { 0.0f, 0.0f, (float)pw, (float)p->h };
+
+            if (g_lit != p->drawn || p->h != p->drawn_h || g_status_gen != p->drawn_gen) {
+                bw2_pad_draw(p->part, p->px, p->h, g_lit, g_status_left, g_status_right);
+                SDL_UpdateTexture(p->tex, &area, p->px, pw * 4);
+                p->drawn = g_lit;
+                p->drawn_h = p->h;
+                p->drawn_gen = g_status_gen;
+            }
+            SDL_RenderTexture(g_renderer, p->tex, &src, &p->rect);
         }
-        SDL_RenderTexture(g_renderer, g_pad_tex, &src, &g_pad_rect);
     }
     SDL_RenderPresent(g_renderer);
     /* about 60 frames a second */
@@ -265,6 +333,120 @@ static void bw2_window_present(void)
     }
     g_next_ms = (g_next_ms > now ? g_next_ms : now) + 16;
 }
+/* The display registers, read through the register file (sdk/dsmem.h),
+ * not the DS address: a 64-bit host has no identity map. */
+static void bw2_log_regs(FILE *out)
+{
+    fprintf(out, "regs: dispcnt %08x/%08x bright %04x/%04x powcnt %04x vramcnt %08x\n",
+            (unsigned)bw_io_read32(0x04000000u), (unsigned)bw_io_read32(0x04001000u),
+            (unsigned)bw_io_read16(0x0400006Cu), (unsigned)bw_io_read16(0x0400106Cu),
+            (unsigned)bw_io_read16(0x04000304u), (unsigned)bw_io_read32(0x04000240u));
+    fprintf(out, "regs: bgcnt %04x %04x %04x %04x bldcnt %04x bldy %04x unsupported %08x/%08x\n",
+            (unsigned)bw_io_read16(0x04000008u), (unsigned)bw_io_read16(0x0400000Au),
+            (unsigned)bw_io_read16(0x0400000Cu), (unsigned)bw_io_read16(0x0400000Eu),
+            (unsigned)bw_io_read16(0x04000050u), (unsigned)bw_io_read16(0x04000054u),
+            (unsigned)g_unsupported[0], (unsigned)g_unsupported[1]);
+}
+
+/* ------------------------------------------------------------------ */
+/* The debug log of a phone run                                         */
+/* ------------------------------------------------------------------ */
+
+/*
+ * <EIDOS_USER_DIR>/w2-debug: Documents/eidos/w2-debug when the app has the
+ * access to all files it asks for (host/main.c, public_user_dir), so a
+ * file manager reaches it; else the app's own folder.  log.txt takes the
+ * program's output and errors (a panic says where the game stopped), the
+ * last run's kept as log.last.txt; every 5 seconds a line of the frame,
+ * the speed and the display; the LOG button adds the state and a
+ * screenshot (shot-NNN.bmp).
+ */
+static void bw2_debug_open(void)
+{
+    const char *base = getenv("EIDOS_USER_DIR");
+    char path[1200], last[1200];
+
+    if (base == NULL || base[0] == '\0') {
+        base = getenv("EIDOS_HOME");
+    }
+    if (base == NULL || base[0] == '\0') {
+        return;
+    }
+    snprintf(g_debug_dir, sizeof g_debug_dir, "%s/w2-debug", base);
+    if (bw_mkdirs_utf8(g_debug_dir) != 0) {
+        g_debug_dir[0] = '\0';
+        return;
+    }
+    snprintf(path, sizeof path, "%s/log.txt", g_debug_dir);
+    snprintf(last, sizeof last, "%s/log.last.txt", g_debug_dir);
+    (void)remove(last);
+    (void)rename(path, last);
+    if (freopen(path, "w", stdout) == NULL) {
+        g_debug_dir[0] = '\0';
+        return;
+    }
+    setvbuf(stdout, NULL, _IONBF, 0);
+    if (freopen(path, "a", stderr) != NULL) {
+        setvbuf(stderr, NULL, _IONBF, 0);
+    }
+    printf("eidos " BW2_TITLE " (" EIDOS_BW2_GAMECODE "): log de depuracao em %s\n", g_debug_dir);
+}
+
+static void bw2_debug_snapshot(const char *why)
+{
+    static int n;
+    char path[1200];
+    SDL_Surface *shot;
+
+    printf("--- %s: frame %llu\n", why, (unsigned long long)eidos_frame_count(&g_loop));
+    bw2_log_regs(stdout);
+    if (g_debug_dir[0] == '\0') {
+        return;
+    }
+    snprintf(path, sizeof path, "%s/shot-%03d.bmp", g_debug_dir, ++n);
+    shot = SDL_CreateSurfaceFrom(256, 384, SDL_PIXELFORMAT_RGBA32, g_screens, 256 * 4);
+    if (shot != NULL && SDL_SaveBMP(shot, path)) {
+        printf("captura: %s\n", path);
+    } else {
+        printf("captura falhou: %s\n", SDL_GetError());
+    }
+    if (shot != NULL) {
+        SDL_DestroySurface(shot);
+    }
+}
+
+/* Once a second: the frame count and the speed under the buttons; every 5
+ * seconds a line of the log. */
+static void bw2_debug_frame(void)
+{
+    static u64 last_ms, last_frame;
+    static int seconds;
+    u64 now = SDL_GetTicks(), frame = eidos_frame_count(&g_loop);
+
+    if (last_ms == 0) {
+        last_ms = now;
+        last_frame = frame;
+        return;
+    }
+    if (now - last_ms < 1000) {
+        return;
+    }
+    {
+        unsigned fps = (unsigned)((frame - last_frame) * 1000u / (now - last_ms));
+
+        snprintf(g_status_left, sizeof g_status_left, "F%llu", (unsigned long long)frame);
+        snprintf(g_status_right, sizeof g_status_right, "%uFPS", fps);
+        g_status_gen++;
+        if (++seconds % 5 == 0) {
+            printf("frame %llu  %u fps  teclas %04x  dispcnt %08x/%08x\n", (unsigned long long)frame,
+                   fps, (unsigned)g_lit, (unsigned)bw_io_read32(0x04000000u),
+                   (unsigned)bw_io_read32(0x04001000u));
+        }
+    }
+    last_ms = now;
+    last_frame = frame;
+}
+
 /* EIDOS_BW2_SHOT=<file.ppm>: the two screens of the last frame, for a run
  * that ends at its frame limit (a check without looking at the window) */
 static void bw2_window_shot(void)
@@ -277,18 +459,7 @@ static void bw2_window_shot(void)
         return;
     }
     if (getenv("EIDOS_BW2_REGS") != NULL) {
-        /* through the register file (sdk/dsmem.h), not the DS address:
-         * a 64-bit host has no identity map */
-        printf("regs: dispcnt %08x/%08x bright %04x/%04x powcnt %04x bg0 %04x vramcnt %08x\n",
-               (unsigned)bw_io_read32(0x04000000u), (unsigned)bw_io_read32(0x04001000u),
-               (unsigned)bw_io_read16(0x0400006Cu), (unsigned)bw_io_read16(0x0400106Cu),
-               (unsigned)bw_io_read16(0x04000304u), (unsigned)bw_io_read16(0x04000008u),
-               (unsigned)bw_io_read32(0x04000240u));
-        printf("regs: bgcnt %04x %04x %04x %04x bldcnt %04x bldy %04x unsupported %08x/%08x\n",
-               (unsigned)bw_io_read16(0x04000008u), (unsigned)bw_io_read16(0x0400000Au),
-               (unsigned)bw_io_read16(0x0400000Cu), (unsigned)bw_io_read16(0x0400000Eu),
-               (unsigned)bw_io_read16(0x04000050u), (unsigned)bw_io_read16(0x04000054u),
-               (unsigned)g_unsupported[0], (unsigned)g_unsupported[1]);
+        bw2_log_regs(stdout);
     }
     fprintf(fp, "P6\n256 384\n255\n");
     for (i = 0; i < 256 * 384; i++) {
@@ -358,6 +529,7 @@ static void bw2_frame(void *user)
     eidos_frame_run_one(&g_loop);
 #if defined(EIDOS_BW2_WINDOW)
     bw2_window_present();
+    bw2_debug_frame();
 #endif
     if (g_limit != 0 && eidos_frame_count(&g_loop) >= g_limit) {
 #if defined(EIDOS_BW2_WINDOW)
@@ -508,6 +680,7 @@ int main(int argc, char **argv)
         return 2;
     }
     if (installed) {
+        bw2_debug_open();
         if (bw2_install(data, sizeof data) != 0) {
             return 1;
         }
