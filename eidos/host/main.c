@@ -275,20 +275,31 @@ u32 host_code_index(u32 x)
     return r;
 }
 
-/* A store of the game's to the divider and square-root unit's operands
- * (tools/wasm2c_patch.py): the module computes the unit, so the result
- * registers hold the answer when the game reads them.  The unit's own
- * stores (the result, DIVCNT's divide-by-zero bit) come back here, and are
- * let through. */
-void host_cp_store(u32 addr)
+/* A load or store of the game's in the I/O window the patched wasm2c
+ * output checks (tools/wasm2c_patch.py): there the register file is plain
+ * linear memory, so the module's access hooks run here, as a native
+ * build's translation runs them.  Phase 0 before the access, phase 1 after
+ * a store.  Only the hooked registers go on: the card's SPI data, the
+ * divider and square-root unit (whose operands also run the unit after the
+ * store, so its result registers hold the answer when read), and the
+ * geometry engine's FIFO, ports and status.  The module's own register
+ * stores inside a hook come back here and are let through. */
+#define HOST_IN(a, lo, n) ((u32)(a) - (u32)(lo) < (u32)(n))
+void host_io_access(u32 addr, u32 phase)
 {
     static int busy;
+    w2c_game *inst;
 
-    if (busy) {
+    if (busy || !(HOST_IN(addr, 0x040001A0u, 4u) || HOST_IN(addr, 0x04000280u, 0x40u)
+                  || HOST_IN(addr, 0x04000400u, 0x2A4u))) {
         return;
     }
     busy = 1;
-    w2c_game_bw_cp_store(host_instance(), addr);
+    inst = host_instance();
+    w2c_game_bw_io_wasm_access(inst, addr, phase);
+    if (phase != 0 && HOST_IN(addr, 0x04000280u, 0x40u)) {
+        w2c_game_bw_cp_store(inst, addr);
+    }
     busy = 0;
 }
 

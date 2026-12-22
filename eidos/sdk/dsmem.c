@@ -575,6 +575,28 @@ static void io_access(u32 addr)
     }
 }
 
+/* The wasm32 build's host calls this around the game's own loads and
+ * stores in the access hooks' ranges (tools/wasm2c_patch.py,
+ * host_io_access): there the register file is plain linear memory and no
+ * translation runs io_access.  Phase 0, before the access, is the
+ * translation's call; phase 1, after a store, drains what the hook left
+ * pending (the geometry FIFO takes the stored word then, not at the next
+ * sync, where a stream of stores would be one value). */
+#if defined(__wasm__)
+__attribute__((export_name("bw_io_wasm_access")))
+void bw_io_wasm_access(u32 addr, u32 phase)
+{
+    int i;
+
+    for (i = 0; i < g_access_count; i++) {
+        if (addr >= g_access[i].lo && addr < g_access[i].hi) {
+            g_access[i].fn(addr, phase != 0);
+            return;
+        }
+    }
+}
+#endif
+
 void bw_io_sync(void)
 {
     int i;
