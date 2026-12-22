@@ -38,7 +38,8 @@ u8 *bw_vram_bank(int bank, u32 *size_out);
  * the LCDC now, wherever its bytes are kept.  Returns 0 when dest is not
  * in the window.
  */
-static int lcdc_fill(u32 value, u32 dest, u32 size)
+int bw2_lcdc_fill(u32 value, u32 dest, u32 size);
+int bw2_lcdc_fill(u32 value, u32 dest, u32 size)
 {
     static const u32 size_of[9] = { 0x20000, 0x20000, 0x20000, 0x20000, 0x10000,
                                     0x4000, 0x4000, 0x8000, 0x4000 };
@@ -80,7 +81,8 @@ void MIi_CpuClearFast(u32 value, void *dest, u32 size)
     u32 *d = (u32 *)dest;
     u32 off;
 
-    if (lcdc_fill(value, (u32)(uintptr_t)dest, size)) {
+    if ((uintptr_t)dest >= 0x06800000u && (uintptr_t)dest < 0x068A4000u
+        && bw2_lcdc_fill(value, (u32)(uintptr_t)dest, size)) {
         return;
     }
     for (off = 0; (s32)off < (s32)size; off += 4) {
