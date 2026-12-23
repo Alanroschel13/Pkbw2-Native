@@ -631,6 +631,37 @@ static void bw2_window_shot(void)
     }
     fclose(fp);
 }
+
+/* EIDOS_BW2_SHOT_EVERY=<n>: also the two screens every n frames, beside
+ * EIDOS_BW2_SHOT's file as <file>.<frame>.ppm (a long run with no one at
+ * the keys, followed afterwards) */
+static void bw2_window_shot_every(u64 frame)
+{
+    static long every = -1;
+    char path[1024];
+    FILE *fp;
+    int i;
+
+    if (every < 0) {
+        const char *e = getenv("EIDOS_BW2_SHOT_EVERY");
+
+        every = e != NULL ? atol(e) : 0;
+    }
+    if (every <= 0 || frame == 0 || frame % (u64)every != 0 || getenv("EIDOS_BW2_SHOT") == NULL) {
+        return;
+    }
+    snprintf(path, sizeof path, "%s.%06llu.ppm", getenv("EIDOS_BW2_SHOT"), (unsigned long long)frame);
+    if ((fp = fopen(path, "wb")) == NULL) {
+        return;
+    }
+    fprintf(fp, "P6\n256 384\n255\n");
+    for (i = 0; i < 256 * 384; i++) {
+        fputc(g_screens[i * 4], fp);
+        fputc(g_screens[i * 4 + 1], fp);
+        fputc(g_screens[i * 4 + 2], fp);
+    }
+    fclose(fp);
+}
 #else
 static u64 g_limit = 600;
 #endif
@@ -793,6 +824,7 @@ static void bw2_frame(void *user)
 #if defined(EIDOS_BW2_WINDOW)
     bw2_window_present();
     bw2_debug_frame();
+    bw2_window_shot_every(eidos_frame_count(&g_loop));
 #endif
     if (g_limit != 0 && eidos_frame_count(&g_loop) >= g_limit) {
 #if defined(EIDOS_BW2_WINDOW)
@@ -974,12 +1006,27 @@ int main(int argc, char **argv)
     bw_input_reset();
     /* EIDOS_BW2_INPUT: timed presses for a run with no one at the keys,
      * sdk/input.h's script with ';' between the lines
-     * ("1500 press START 4;1700 touch 128 96 4") */
+     * ("1500 press START 4;1700 touch 128 96 4"), or "@<file>" for a
+     * longer one read from a file */
     if (getenv("EIDOS_BW2_INPUT") != NULL) {
-        char script[2048], err[256];
+        static char script[65536];
+        char err[256];
         char *c;
+        const char *in = getenv("EIDOS_BW2_INPUT");
 
-        snprintf(script, sizeof script, "%s", getenv("EIDOS_BW2_INPUT"));
+        if (in[0] == '@') {
+            FILE *f = fopen(in + 1, "rb");
+            size_t n = f != NULL ? fread(script, 1, sizeof script - 1, f) : 0;
+
+            script[n] = '\0';
+            if (f != NULL) {
+                fclose(f);
+            } else {
+                fprintf(stderr, "eidos_bw2_boot: EIDOS_BW2_INPUT: no file %s\n", in + 1);
+            }
+        } else {
+            snprintf(script, sizeof script, "%s", in);
+        }
         for (c = script; *c != '\0'; c++) {
             if (*c == ';') {
                 *c = '\n';
