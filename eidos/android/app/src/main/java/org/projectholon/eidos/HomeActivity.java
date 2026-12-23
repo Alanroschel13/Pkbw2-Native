@@ -2,6 +2,7 @@ package org.projectholon.eidos;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -108,6 +109,61 @@ public class HomeActivity extends Activity {
         }
     }
 
+    /* The screens' layout: an id for the game (EIDOS_BW2_LAYOUT), a name
+     * and a line for the card. */
+    static final String[] LAYOUT_ID = { "stack", "side", "one" };
+    static final String[] LAYOUT_NAME = { "Duas telas, uma em cima da outra",
+                                          "Duas telas, lado a lado",
+                                          "Tela única (experimental)" };
+    static final String[] LAYOUT_LINE = {
+        "Como no DS. Com o celular deitado, os controles ficam dos lados.",
+        "Com o celular deitado, a tela de cima à esquerda e a de baixo à direita, maiores.",
+        "O mundo ocupa a tela toda; a tela de baixo abre por um botão. Pesa mais no celular." };
+
+    private LinearLayout layoutCard() {
+        final SharedPreferences prefs = getSharedPreferences("eidos", MODE_PRIVATE);
+        final LinearLayout c = card("Telas");
+        final Button[] rows = new Button[LAYOUT_ID.length];
+        String now = prefs.getString("layout", "stack");
+
+        c.addView(line("Escolha como as duas telas do DS aparecem. Dá para trocar no jogo pelo "
+                       + "botão LOG."));
+        for (int k = 0; k < LAYOUT_ID.length; k++) {
+            final int idx = k;
+            Button b = new Button(this);
+
+            b.setAllCaps(false);
+            b.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            b.setPadding(dp(14), dp(10), dp(14), dp(10));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.topMargin = dp(8);
+            b.setLayoutParams(lp);
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    prefs.edit().putString("layout", LAYOUT_ID[idx]).apply();
+                    paintLayouts(rows, LAYOUT_ID[idx]);
+                }
+            });
+            rows[k] = b;
+            c.addView(b);
+        }
+        paintLayouts(rows, now);
+        return c;
+    }
+
+    private void paintLayouts(Button[] rows, String chosen) {
+        for (int k = 0; k < rows.length; k++) {
+            boolean on = LAYOUT_ID[k].equals(chosen);
+
+            rows[k].setText((on ? "●  " : "○  ") + LAYOUT_NAME[k] + "\n" + LAYOUT_LINE[k]);
+            rows[k].setTextColor(on ? INK : DIM);
+            rows[k].setBackground(round(on ? 0xFF10303D : BG, on ? BRAND : EDGE, 10));
+        }
+    }
+
     private void play() {
         Intent i = new Intent(this, EidosActivity.class);
         i.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
@@ -181,6 +237,8 @@ public class HomeActivity extends Activity {
             }
         });
         page.addView(go);
+
+        page.addView(layoutCard());
 
         /* the device */
         LinearLayout dev = card("Seu aparelho");

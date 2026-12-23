@@ -169,6 +169,13 @@ public class EidosActivity extends SDLActivity {
                 }
             }
         }
+        {
+            /* the screens' layout the player chose on the home screen
+             * (HomeActivity): engine/boot_bw2/main.c reads it */
+            String layout = getSharedPreferences("eidos", MODE_PRIVATE).getString("layout", "stack");
+
+            SDLActivity.nativeSetenv("EIDOS_BW2_LAYOUT", layout);
+        }
         if (haveFileAccess()) {
             java.io.File dir = new java.io.File(
                 Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), "eidos");
