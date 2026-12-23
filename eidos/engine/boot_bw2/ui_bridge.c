@@ -114,3 +114,58 @@ u32 POKE_TOOL_GetPartyValue(void *pokemon, u32 param, u32 arg)
 {
     return PokemonParty_GetParam(pokemon, param, (void *)(uintptr_t)arg);
 }
+
+/* ---- the party and the player ------------------------------------------ */
+extern void *GameData_GetParty(void *gameData);
+extern void *PokemonParty_GetPkm(void *party, u32 index);
+extern int PokemonParty_GetPkmCount(void *party);
+
+void *GAME_DATA_GetMyParty(const void *gameData)
+{
+    return gameData != NULL ? GameData_GetParty((void *)gameData) : NULL;
+}
+
+u32 POKEPARTY_GetCount(const void *party)
+{
+    return party != NULL ? (u32)PokemonParty_GetPkmCount((void *)party) : 0u;
+}
+
+void *POKEPARTY_GetMember(void *party, u32 pos)
+{
+    return party != NULL ? PokemonParty_GetPkm(party, pos) : NULL;
+}
+
+/* PlayerInfo (system/player/player_my_status.h) opens with the name, as
+ * Black's MyStatus does */
+const u16 *MYSTATUS_GetName(const void *myStatus)
+{
+    return (const u16 *)myStatus;
+}
+
+/* ---- the game's strings and menus -------------------------------------- */
+extern void *GFL_MessageDataLoadStringBufferNew(void *messageData, u32 messageId);
+extern void GFL_StringBufFree(void *stringBuffer);
+extern void GFL_StringBufStoreString(const void *stringBuffer, u16 *dest, u32 size);
+extern u8 AppTaskMenu_GetCursorPosition(void *menu);
+
+void *MSGDATA_AllocString(void *bank, u32 index)
+{
+    return bank != NULL ? GFL_MessageDataLoadStringBufferNew(bank, index) : NULL;
+}
+
+void STRBUF_Delete(void *strbuf)
+{
+    if (strbuf != NULL) {
+        GFL_StringBufFree(strbuf);
+    }
+}
+
+void STRBUF_ToChars(void *strbuf, u16 *out, u32 max)
+{
+    GFL_StringBufStoreString(strbuf, out, max);
+}
+
+u8 APP_TASKMENU_GetCursorPos(const void *menu)
+{
+    return AppTaskMenu_GetCursorPosition((void *)menu);
+}

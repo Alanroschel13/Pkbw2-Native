@@ -60,32 +60,7 @@ u32 FILE_UTIL_IsMailItem(u16 itemId)
     }
 }
 
-u32 POKEPARTY_GetCount(const void *party)
-{
-    static int said;
 
-    ui_off_once("POKEPARTY_GetCount", &said);
-    {
-        u32 r_;
-
-        memset(&r_, 0, sizeof r_);
-        return r_;
-    }
-}
-
-void * POKEPARTY_GetMember(void *party, u32 pos)
-{
-    static int said;
-
-    ui_off_once("POKEPARTY_GetMember", &said);
-    (void)party;
-    {
-        void * r_;
-
-        memset(&r_, 0, sizeof r_);
-        return r_;
-    }
-}
 
 int bw_zero_egg_read(const u8 *record, BwZeroEgg *out)
 {
@@ -511,13 +486,6 @@ void NAMEIN_SETUP_FreeArgs(void *args)
     (void)args;
 }
 
-void STRBUF_Delete(void *str)
-{
-    static int said;
-
-    ui_off_once("STRBUF_Delete", &said);
-    (void)str;
-}
 
 int bw_mod_event_box_deposit(void *party, u32 party_pos, u32 box, u32 slot)
 {

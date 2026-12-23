@@ -150,9 +150,23 @@ static struct {
 /* The command block                                                   */
 /* ------------------------------------------------------------------ */
 
+#ifdef EIDOS_FAMILY_BW2
+/* Black 2's command block is its own (lib/nitro/src/card/card_common.c, a
+ * static the image does not place where Black's is): CARD_Init points
+ * cardi_common.cmd, the struct's first field, at it. */
+extern struct { u8 *cmd; } cardi_common;
+#endif
+
 static u8 *cmd_block(void)
 {
-    return g_fs.cmd != NULL ? g_fs.cmd : (u8 *)bw_ds_try_ptr(CARDI_ARG_DS);
+    if (g_fs.cmd != NULL) {
+        return g_fs.cmd;
+    }
+#ifdef EIDOS_FAMILY_BW2
+    return cardi_common.cmd;
+#else
+    return (u8 *)bw_ds_try_ptr(CARDI_ARG_DS);
+#endif
 }
 
 static u32 cmd_rd(const u8 *b, int off)

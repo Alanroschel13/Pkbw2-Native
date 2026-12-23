@@ -37,21 +37,23 @@ int field_now(FieldNow *f)
     /* Black 2's lower screens (field/menu/menu_subscreen.h) are not Black's:
      * the C-Gear or none (0), the blank stand-bys (3, 5) and the C-Gear's
      * welcome (8) are the field's plain screen here (Black's mode 5), the
-     * save's report keeps its 7; the rest (the field menu, 1, among them)
-     * are the game's own lower screen as a sheet over the world
-     * (engine/ui/field/lower.c).  The panels' own records are not Black's,
-     * so none is read yet */
+     * save's report keeps its 7, the X menu its 1 (FieldMenu is Black's
+     * record: state 0x0C, cursor 0x1E, items 0x34 of 0x1C, the same ids);
+     * the rest are the game's own lower screen as a sheet over the world
+     * (engine/ui/field/lower.c).  The other panels' records are not
+     * Black's, so theirs is not read */
     switch (f->mode) {
     case 0: case 3: case 5: case 8:
         f->mode = 5;
+        f->panel = NULL;
         break;
-    case 7:
+    case 1: case 7:
         break;
     default:
         f->mode = 100 + f->mode;
+        f->panel = NULL;
         break;
     }
-    f->panel = NULL;
 #endif
     return 1;
 }
