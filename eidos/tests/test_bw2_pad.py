@@ -14,7 +14,7 @@ PROBE = r"""
 #include <stdio.h>
 #include "input.h"
 #include "pad.h"
-static u8 px[BW2_PAD_W * BW2_PAD_MAX_H * 4];
+static u8 px[BW2_PAD_PX];
 static const u32 cross = BW_KEY_UP | BW_KEY_DOWN | BW_KEY_LEFT | BW_KEY_RIGHT;
 /* every point presses at most one button, or a direction (two for a
  * diagonal) of the cross; returns what the picture can press */
@@ -79,7 +79,7 @@ class PadTest(unittest.TestCase):
             subprocess.run(["cc", "-std=c11", "-O1", "-Wall", "-Wextra", "-Werror",
                             "-I", str(ROOT / "sdk"), "-I", str(ROOT / "engine" / "boot_bw2"),
                             str(root / "probe.c"), str(ROOT / "engine" / "boot_bw2" / "pad.c"),
-                            "-o", str(exe)], check=True)
+                            "-o", str(exe), "-lm"], check=True)
             out = subprocess.run([str(exe)], check=True, capture_output=True, text=True).stdout
             self.assertEqual(out.strip(), "ok")
 
