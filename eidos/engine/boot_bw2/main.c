@@ -813,6 +813,18 @@ static void bw2_ui_input(BwInputState *in)
             in->touch_y = (int)((ly - g_side_low.y) * 192.0f / g_side_low.h);
         }
     }
+    if (ptr >= 0 && g_uiv.mode == EIDOS_VIEW_WORLD && g_uiv.world_screen == 1) {
+        /* the lower screen shown alone (the name entry's keys): the
+         * pointer on it is the stylus */
+        float lx = (float)px / g_px_k, ly = (float)py / g_px_k;
+
+        if (lx >= g_ds_rect.x && lx < g_ds_rect.x + g_ds_rect.w && ly >= g_ds_rect.y
+            && ly < g_ds_rect.y + g_ds_rect.h) {
+            in->touch = 1;
+            in->touch_x = (int)((lx - g_ds_rect.x) * 256.0f / g_ds_rect.w);
+            in->touch_y = (int)((ly - g_ds_rect.y) * 192.0f / g_ds_rect.h);
+        }
+    }
 }
 #endif
 

@@ -9,8 +9,37 @@
 extern void *bw_dsref_ov088_d_0209DF9C TT_WEAK;     /* intro cutscene ProcData */
 extern int bw_overlay_is_loaded(u32 id) TT_WEAK;
 
+#ifdef EIDOS_FAMILY_BW2
+/* Black 2's boot stack (pokebw2 src/demo): the logos, the opening and the
+ * title run before any field map, the title and start menu in overlay 162,
+ * the professor's intro in 294, the name entry in 280.  Black 2 keeps its
+ * proc manager to itself, so the scene is told by what is loaded. */
+static int bw2_boot_scene(void)
+{
+    void *gs = ui_game_system();
+    static int field_seen;
+
+    if (gs != NULL && *(u32 *)((u8 *)gs + 0x20) != 0u) {
+        field_seen = 1;
+    }
+    if (field_seen || bw_overlay_is_loaded == NULL) {
+        return 0;
+    }
+    if (bw_overlay_is_loaded(280)) {
+        return 3;                       /* the name entry                   */
+    }
+    if (bw_overlay_is_loaded(294)) {
+        return 2;                       /* the professor's intro            */
+    }
+    return 1;                           /* logos, opening, title, the walk  */
+}
+#endif
+
 static int boot_match(void)
 {
+#ifdef EIDOS_FAMILY_BW2
+    return bw2_boot_scene() != 0;
+#endif
     TtProc *p = root_proc();
 
     /* the professor's words at the game's own size */
@@ -232,6 +261,28 @@ static void boot_run(EidosUiCtx *c, EidosUiView *view, const EidosUiFrame *in)
 {
     view->mode = EIDOS_VIEW_WORLD;
     view->zoom = 1.0f;
+#ifdef EIDOS_FAMILY_BW2
+    {
+        int scene = bw2_boot_scene();
+        EidosUiRect all = { 0, 0, c->canvas->w, c->canvas->h };
+
+        (void)in;
+        view->ds_only = 1;
+        if (scene == 3) {
+            /* the name entry: its keys are the lower screen, shown alone,
+             * and the pointer on them is the stylus */
+            view->world_screen = 1;
+            return;
+        }
+        /* the upper screen in the middle; a tap is A (Black 2's logos,
+         * title, start menu and intro all take A) */
+        view->world_screen = 0;
+        if (eidos_ui_hit(all) & EIDOS_UI_CLICK) {
+            eidos_ui_press(BW_KEY_A, 2);
+        }
+        return;
+    }
+#endif
     /* The title program's scenes, the new-game intro among them, are drawn
      * for the DS's frame (banners that run off its edges, sprites placed
      * for its shape): no widened 3D, nothing outside the DS rectangle.  The
