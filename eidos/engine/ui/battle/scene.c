@@ -79,6 +79,14 @@ int bt_read(Bt *b)
     g_bt_ok = 0;
     memset(&g_bt, 0, sizeof(g_bt));
     g_bt.frame = stamp;
+#ifdef EIDOS_FAMILY_BW2
+    (void)slot;
+    {
+        extern void *bw2_battle_effect(void);
+
+        eff = (u8 *)bw2_battle_effect();
+    }
+#else
     if (!bw_overlay_is_loaded(93) || !bw_overlay_is_loaded(94)) {
         goto done;
     }
@@ -88,6 +96,7 @@ int bt_read(Bt *b)
         goto done;
     }
     eff = (u8 *)(uintptr_t)*slot;
+#endif
     if (!gptr_ok(eff)) {
         dbg_stage("gBtlvEff", eff);
         goto done;
@@ -107,10 +116,10 @@ int bt_read(Bt *b)
     g_bt.core = core;
     g_bt.rule = (int)rd32(eff, 0x1BC);
     {
-        u8 *aux = rdp(core, 0x180);
+        u8 *aux = rdp(core, BT_CORE_LOWER);
 
         if (gptr_ok(aux)) {
-            u8 *in = rdp(aux, 0xB0);
+            u8 *in = rdp(aux, BT_LOWER_INPUT);
 
             g_bt.aux = aux;
             if (gptr_ok(in)) {
@@ -128,10 +137,10 @@ int bt_read(Bt *b)
             }
         }
     }
-    if (bw_overlay_is_loaded(197)) {
+    if (bw_overlay_is_loaded(BT_OVL_BAG)) {
         g_bt.bag = bt_find_task_work(eff, (u32)(uintptr_t)(core + 0xC8));
     }
-    if (g_bt.bag == NULL && bw_overlay_is_loaded(198)) {
+    if (g_bt.bag == NULL && bw_overlay_is_loaded(BT_OVL_PLIST)) {
         g_bt.plist = bt_find_task_work(eff, (u32)(uintptr_t)(core + 0x10C));
     }
     if (bt_debug_on()) {
@@ -141,7 +150,7 @@ int bt_read(Bt *b)
         if (g_bt.screen != last_screen || bag != last_bag || pl != last_pl) {
             fprintf(stderr, "battle ui: frame %u screen %d rule %d bag %p plist %p step %08x sub %d\n",
                     (unsigned)stamp, g_bt.screen, g_bt.rule, (void *)g_bt.bag, (void *)g_bt.plist,
-                    (unsigned)rd32(core, 0x14), core[0x174]);
+                    (unsigned)rd32(core, 0x14), core[BT_CORE_SUBSEQ]);
             last_screen = g_bt.screen;
             last_bag = bag;
             last_pl = pl;

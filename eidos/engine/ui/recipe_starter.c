@@ -51,13 +51,30 @@
 #endif
 
 #define CUT_DEF         (UI_CUT_TL | UI_CUT_BR)
+#ifdef EIDOS_FAMILY_BW2
+/* Black 2's starter choice (pokebw2 src/app/pokemon_select): overlay 316,
+ * the same steps as Black's inside its main sequence (4; 5 the fade out),
+ * its work four bytes shorter before the choice (PokemonSelectWork) */
+#define PSEL_OVERLAY    316
+#define PS_SEQ_MAIN     4
+#define PS_SEQ_FADE_OUT 5
+#define PS_SEQ_BOX      (-1)            /* the box opens by itself           */
+#define PW_SUBSTATE     0x0Cu           /* step                              */
+#define PW_SELECTED     0x224u          /* choice                            */
+#define PW_STRBUF       0x254u          /* stringBuffer                      */
+#define PW_TASKMENU     0x260u          /* yesNumber                         */
+#else
 #define PSEL_OVERLAY    223
+#define PS_SEQ_MAIN     9
+#define PS_SEQ_FADE_OUT 10
+#define PS_SEQ_BOX      4
 
 /* PselWork (src/game/ov223/psel_types.h) */
 #define PW_SUBSTATE     0x0Cu           /* PSEL_GRAPHIC_Main's state         */
 #define PW_SELECTED     0x228u          /* the ball picked, 4 for none       */
 #define PW_STRBUF       0x258u          /* the lower screen's message        */
 #define PW_TASKMENU     0x264u          /* the YES / NO menu                 */
+#endif
 
 extern int bw_overlay_is_loaded(u32 id) PS_WEAK;
 extern void *bw_dsref_ov223_d_021BC710 PS_WEAK;     /* the three species */
@@ -126,7 +143,11 @@ static void strbuf_text(void *sb, char *out, int cap)
 
 /* A string of the game's own message bank for this scene (PselWork
  * msgBank 0x234), cached: the bank is the game's, so a mod's text shows. */
+#ifdef EIDOS_FAMILY_BW2
+#define PW_MSGBANK      0x230u
+#else
 #define PW_MSGBANK      0x234u
+#endif
 #define MSG_YES         22              /* YES, then NO                      */
 
 extern void *MSGDATA_AllocString(void *bank, u32 index) PS_WEAK;
@@ -482,7 +503,7 @@ static void starter_run(EidosUiCtx *c, EidosUiView *view, const EidosUiFrame *in
     }
     /* before the case opens the game waits for A or a touch under its own
      * prompt: a click is A */
-    if (outer == 4 && sub == 4) {
+    if (outer == PS_SEQ_BOX && sub == 4) {
         EidosUiRect all;
 
         pairs[0] = "A"; pairs[1] = "OK";
@@ -496,14 +517,14 @@ static void starter_run(EidosUiCtx *c, EidosUiView *view, const EidosUiFrame *in
     /* after YES (14 to 16, then the fade out, state 10) the game closes its
      * YES / NO a frame later than it changes state: its 2D stays hidden to
      * the end, so the old menu never shows */
-    if ((outer == 9 && sub >= 14) || outer == 10) {
+    if ((outer == PS_SEQ_MAIN && sub >= 14) || outer == PS_SEQ_FADE_OUT) {
         view->hide_2d = 1;
         g_last_sub = -1;
         return;
     }
     /* the case (2 to 7, 12, 13) and the close-up (8 to 11); before, the
      * game's own pictures */
-    if (outer != 9 || sub < 2 || sub > 13) {
+    if (outer != PS_SEQ_MAIN || sub < 2 || sub > 13) {
         g_last_sub = -1;
         return;
     }

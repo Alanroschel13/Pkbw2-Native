@@ -226,7 +226,7 @@ void bt_shell_draw(EidosUiCtx *c, const Bt *b, const Shell *s, const char *promp
         if (bt_debug_on()) {
             static u32 last[8];
             const u8 *gw = rdp(b->eff, 0x1A4);
-            u32 fl = gptr_ok(gw) ? rd32(gw + 0x40 + (u32)gauge_index(b, vp) * 0x80u, GAUGE_SLOT_FLAGS) : 0xFFFFFFFFu;
+            u32 fl = gptr_ok(gw) ? rd32(gw + 0x40 + (u32)gauge_index(b, vp) * BT_GAUGE_STRIDE, GAUGE_SLOT_FLAGS) : 0xFFFFFFFFu;
             u32 key = (u32)gs << 24 ^ fl ^ (u32)m.species << 8 ^ (u32)gauge_badge(b, vp);
 
             if (last[vp] != key) {

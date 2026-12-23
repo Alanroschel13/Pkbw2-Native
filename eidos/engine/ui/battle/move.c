@@ -249,7 +249,7 @@ int eidos_ui_ds_gimmick(int press, u32 *kind, int *on, int *rule)
     if (b.screen == 5) {
         int slot = (int)((rd32(b.in, 0x68) >> 19) & 3u);
 
-        poke = slot < 3 ? rdp(b.in, 0x2A4 + (u32)slot * 4u) : NULL;
+        poke = slot < 3 ? rdp(b.in, BT_IN_MONS + (u32)slot * 4u) : NULL;
     } else {
         poke = rdp(b.core, 0xBC);
     }
@@ -310,7 +310,7 @@ static void move_run(EidosUiCtx *c, EidosUiView *view, const EidosUiFrame *in)
          * the Pokemon the rotation buttons show, BtlvInput.pokeParam
          * [flags.slotIndex] (+0x2A4; slotIndex is bits 19-20 of +0x68) */
         rot_slot = (int)((rd32(b.in, 0x68) >> 19) & 3u);
-        poke = rot_slot < 3 ? rdp(b.in, 0x2A4 + (u32)rot_slot * 4u) : NULL;
+        poke = rot_slot < 3 ? rdp(b.in, BT_IN_MONS + (u32)rot_slot * 4u) : NULL;
     } else {
         poke = rdp(b.core, 0xBC);
     }
@@ -374,10 +374,10 @@ static void move_run(EidosUiCtx *c, EidosUiView *view, const EidosUiFrame *in)
         EidosUiRect mv_clip;
 
         for (i = 0; i < 4; i++) {
-            int usable = mv[i].id != 0 && mv[i].pp != 0 && b.in[0x25A + i] != 0;
+            int usable = mv[i].id != 0 && mv[i].pp != 0 && b.in[BT_IN_BUTTONS + i] != 0;
             int st = hit(c, l.move[i].x, l.move[i].y, l.move[i].w, l.move[i].h);
 
-            en[i] = mv[i].id != 0 && b.in[0x25A + i] != 0;
+            en[i] = mv[i].id != 0 && b.in[BT_IN_BUTTONS + i] != 0;
             if (st & EIDOS_UI_HOVER) {
                 hovered = i;
             }
@@ -429,7 +429,7 @@ static void move_run(EidosUiCtx *c, EidosUiView *view, const EidosUiFrame *in)
                 on[4] = 0;
                 for (k2 = 0; k2 < 2; k2++) {
                     at[5 + k2] = g_bt_rot_btn[k2];
-                    on[5 + k2] = rot && b.in[0x25A + 5 + k2] != 0 && g_bt_rot_btn[k2].h > 0;
+                    on[5 + k2] = rot && b.in[BT_IN_BUTTONS + 5 + k2] != 0 && g_bt_rot_btn[k2].h > 0;
                 }
                 at[7] = g_gim_at;
                 on[7] = g_gim_at.h > 0;

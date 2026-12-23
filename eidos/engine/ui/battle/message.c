@@ -310,7 +310,7 @@ static int battle_effect_now(const Bt *b)
 
 int bt_draw_battle_message(EidosUiCtx *c, const Bt *b, int x, int y, int w, int h)
 {
-    const u8 *scu = rdp(b->core, 0x17C);
+    const u8 *scu = rdp(b->core, BT_CORE_SCU);
     const u8 *bmp = scu != NULL ? rdp(scu, 0x004) : NULL;
     const u8 *px;
     int bw, bh, cnt[16] = { 0 }, ground = 0, ink = -1, i, yy, xx, any = 0;

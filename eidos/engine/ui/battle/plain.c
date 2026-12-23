@@ -46,7 +46,7 @@ static void plain_run(EidosUiCtx *c, EidosUiView *view, const EidosUiFrame *in)
         lv = bt_levelup_phase(&b);
         if (ui_theme_active_has_frame()) {
             /* the plate rises while the stats show and comes back after */
-            const u8 *scu = rdp(b.core, 0x17C);
+            const u8 *scu = rdp(b.core, BT_CORE_SCU);
             const u8 *poke = scu != NULL ? rdp(scu, 0x16C) : NULL;
             int vp;
 

@@ -29,9 +29,17 @@ static const void *top_proc(void)
 {
     return game_ready() ? ui_game_proc() : NULL;
 }
+#ifdef EIDOS_FAMILY_BW2
+/* Black 2: the summary over the party list only; the other hosts (the
+ * battle's return, the Spin Trade, the boxes) keep the game's screens */
+#define BTL_RETURN_OVERLAY (-2)
+#define GURU2_OVERLAY   (-2)
+#define BOX2_OVERLAY    (-2)
+#else
 #define BTL_RETURN_OVERLAY 92
 #define GURU2_OVERLAY   137
 #define BOX2_OVERLAY    170
+#endif
 #define SC_PROCSYS      0x11C
 
 const void *party_evo_scene(void)
@@ -127,7 +135,7 @@ int party_click_outside(const EidosUiCtx *c, int x, int y, int w, int h)
     }
     return hit;
 }
-#define PL_MSGWIN      0x150
+#define PL_MSGWIN      (0x150 + PL_SH)
 #define PP_ISEGG       0x0C
 /* PlistMessage */
 #define MS_KIND        0x00

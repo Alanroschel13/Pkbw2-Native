@@ -1,0 +1,171 @@
+/*
+ * engine/boot_bw2/ui_bridge.c -- the game's side of the eidos interface
+ * (engine/ui) for Black 2 / White 2.
+ *
+ * The interface was written against Black's game (src/game): it reads the
+ * game's records by Black's names and offsets.  Black 2 is the same engine
+ * a year on; most of its records have the same layout (GameSystem, the
+ * field's message BG, the talk windows, BmpWin and its bitmap were checked
+ * one by one with the offsets of pokebw2's structs), and its functions have
+ * other names.  Each function here has Black's name, the one the interface
+ * calls, and does what Black's did with Black 2's game.  Where a layout
+ * differs, the interface's file says so under EIDOS_FAMILY_BW2.
+ */
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+
+#include "types.h"
+
+static inline u32 br_rd32(const void *p, u32 off)
+{
+    u32 v;
+
+    memcpy(&v, (const u8 *)p + off, sizeof v);
+    return v;
+}
+
+static inline void *br_rdp(const void *p, u32 off)
+{
+    return (void *)(uintptr_t)br_rd32(p, off);
+}
+
+/* ---- the game system ---------------------------------------------------
+ * GameSystem (system/game/game_system.h): event 0x18, gameData 0x1C,
+ * field 0x20, as Black's.  The interface reads the pointer through
+ * bw_dsref__GameSystemGlobal (engine/ui/game_state.c). */
+
+extern void *g_GameSystem;
+void *bw_dsref__GameSystemGlobal = &g_GameSystem;
+
+void *GAMESYSTEM_GetEvent(void *gameSystem)
+{
+    return gameSystem != NULL ? br_rdp(gameSystem, 0x18) : NULL;
+}
+
+int GAMESYSTEM_IsEventActive(void *gameSystem)
+{
+    return GAMESYSTEM_GetEvent(gameSystem) != NULL;
+}
+
+/* ---- the field ---------------------------------------------------------
+ * Field (field/field_internal.h): subscreen 0x24, messageBGSystem 0x28,
+ * placeName 0x30 (Black's FieldMap has its message BG and place name at
+ * the same places). */
+
+void *ov021_FIELDMAP_GetMsgBg(void *fieldMap)
+{
+    return fieldMap != NULL ? br_rdp(fieldMap, 0x28) : NULL;
+}
+
+void *FIELDMAP_GetPlaceName(void *fieldMap)
+{
+    return fieldMap != NULL ? br_rdp(fieldMap, 0x30) : NULL;
+}
+
+/* The zone's place name and the cached clock (zone_data.h, the RTC's
+ * cache), under Black's names. */
+extern u16 ZoneData_GetPlaceNameID(u16 zoneId);
+extern void RTC_GetCachedTime(void *time);
+
+u32 ZONEDATA_GetPlaceNameId(u32 id)
+{
+    return ZoneData_GetPlaceNameID((u16)id);
+}
+
+void GF_STANDARD_GetCachedTime(u32 *time)
+{
+    RTC_GetCachedTime(time);
+}
+
+/* ---- the battle ---------------------------------------------------------
+ * The battle runs in overlay 167 (BattleMain) with its view's effects in
+ * 168 (BattleViewEffect).  Their records are Black's: the effect work's
+ * gauges at 0x1A4, the setup (style 0x1BC, main module 0x1E4), the main
+ * module's view core at 0x04, the upper screen's message window and texts.
+ * engine/ui/battle/ says where Black 2's differ. */
+extern int bw_overlay_is_loaded(u32 id);
+extern void *BattleViewEffect_GetWork(void);
+extern u8 GetPlayerClientID(void *mainModule);
+extern u32 ov167_GetOpponentClientID(void *mainModule, u8 clientId, u8 other);
+extern u32 PokemonParty_GetParam(void *pokemon, u32 param, void *buf);
+
+void *bw2_battle_effect(void)
+{
+    if (!bw_overlay_is_loaded(167) || !bw_overlay_is_loaded(168)) {
+        return NULL;
+    }
+    return BattleViewEffect_GetWork();
+}
+
+u32 ov093_BTL_MAIN_GetOwnClientId(void *mainModule)
+{
+    return GetPlayerClientID(mainModule);
+}
+
+u32 ov093_BTL_MAIN_GetOpponentClient(void *mainModule, u32 clientId, u32 other)
+{
+    return ov167_GetOpponentClientID(mainModule, (u8)clientId, (u8)other);
+}
+
+/* the party's values by Black's field numbers, which Black 2 keeps
+ * (constants/pokemon.h: species 0x05, form 0x6F, nickname 0x73) */
+u32 POKE_TOOL_GetPartyValue(void *pokemon, u32 param, u32 arg)
+{
+    return PokemonParty_GetParam(pokemon, param, (void *)(uintptr_t)arg);
+}
+
+/* ---- the party and the player ------------------------------------------ */
+extern void *GameData_GetParty(void *gameData);
+extern void *PokemonParty_GetPkm(void *party, u32 index);
+extern int PokemonParty_GetPkmCount(void *party);
+
+void *GAME_DATA_GetMyParty(const void *gameData)
+{
+    return gameData != NULL ? GameData_GetParty((void *)gameData) : NULL;
+}
+
+u32 POKEPARTY_GetCount(const void *party)
+{
+    return party != NULL ? (u32)PokemonParty_GetPkmCount((void *)party) : 0u;
+}
+
+void *POKEPARTY_GetMember(void *party, u32 pos)
+{
+    return party != NULL ? PokemonParty_GetPkm(party, pos) : NULL;
+}
+
+/* PlayerInfo (system/player/player_my_status.h) opens with the name, as
+ * Black's MyStatus does */
+const u16 *MYSTATUS_GetName(const void *myStatus)
+{
+    return (const u16 *)myStatus;
+}
+
+/* ---- the game's strings and menus -------------------------------------- */
+extern void *GFL_MessageDataLoadStringBufferNew(void *messageData, u32 messageId);
+extern void GFL_StringBufFree(void *stringBuffer);
+extern void GFL_StringBufStoreString(const void *stringBuffer, u16 *dest, u32 size);
+extern u8 AppTaskMenu_GetCursorPosition(void *menu);
+
+void *MSGDATA_AllocString(void *bank, u32 index)
+{
+    return bank != NULL ? GFL_MessageDataLoadStringBufferNew(bank, index) : NULL;
+}
+
+void STRBUF_Delete(void *strbuf)
+{
+    if (strbuf != NULL) {
+        GFL_StringBufFree(strbuf);
+    }
+}
+
+void STRBUF_ToChars(void *strbuf, u16 *out, u32 max)
+{
+    GFL_StringBufStoreString(strbuf, out, max);
+}
+
+u8 APP_TASKMENU_GetCursorPos(const void *menu)
+{
+    return AppTaskMenu_GetCursorPosition((void *)menu);
+}

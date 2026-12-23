@@ -9,7 +9,7 @@ extern void ov131_P_STATUS_RequestRefresh(void *wk) BW_WEAK;     /* the summary 
 
 static int summary_read(SummaryView *s)
 {
-    const void *w = party_app_work(131, NULL, NULL);
+    const void *w = party_app_work(PSTATUS_OVERLAY, NULL, NULL);
     const void *p;
     int ppt;
     void *mon;

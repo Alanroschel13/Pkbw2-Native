@@ -49,7 +49,13 @@ extern u32   POKE_TOOL_GetPartyValue(void *mon, u32 paramId, u32 arg) BW_WEAK;
 extern u32   POKE_TOOL_IsShiny(void *mon) BW_WEAK;
 
 /* The evolution scene's work (ov195 Scene) while it is the app on top. */
+#ifdef EIDOS_FAMILY_BW2
+#define EVO_OVERLAY     (-2)    /* Black 2's scene (284) keeps its own look */
+#define PSTATUS_OVERLAY 207
+#else
 #define EVO_OVERLAY     195
+#define PSTATUS_OVERLAY 131
+#endif
 
 #define SC_STATE        0x028
 
@@ -208,7 +214,16 @@ static inline void draw_hints(EidosUiCtx *c, const char *const *pairs, const u32
 /* The party list (overlay 91)                                         */
 /* ================================================================== */
 
-/* PokelistWork offsets (ov091/pokelist_types.h) */
+/* PokelistWork offsets (ov091/pokelist_types.h); Black 2's PokemonListWork
+ * (pokebw2 include/app/party_list/party_list.h) has one more flag before
+ * the cursor, so the rest sits four bytes on */
+#ifdef EIDOS_FAMILY_BW2
+#define PLIST_OVERLAY  165
+#define PL_SH          4
+#else
+#define PLIST_OVERLAY  91
+#define PL_SH          0
+#endif
 #define PL_TOUCHMODE   0x008
 
 #define PL_PHASE       0x00C
@@ -219,21 +234,21 @@ static inline void draw_hints(EidosUiCtx *c, const char *const *pairs, const u32
 
 #define PL_RESTORE18   0x018
 
-#define PL_SELECTED    0x02C
+#define PL_SELECTED    (0x02C + PL_SH)
 
-#define PL_SWAPSRC     0x030
+#define PL_SWAPSRC     (0x030 + PL_SH)
 
-#define PL_MENU        0x154
+#define PL_MENU        (0x154 + PL_SH)
 
-#define PL_PLATES      0x160
+#define PL_PLATES      (0x160 + PL_SH)
 
-#define PL_ARG         0x280
+#define PL_ARG         (0x280 + 3 * PL_SH)
 
-#define PL_LVSTATS     0x124     /* u16[6]: the stats before a level up     */
+#define PL_LVSTATS     (0x124 + PL_SH)     /* u16[6]: the stats before a level up     */
 
-#define PL_LVWINDOW    0x130     /* the stats window, while it is open      */
+#define PL_LVWINDOW    (0x130 + PL_SH)     /* the stats window, while it is open      */
 
-#define PL_SELCOUNT    0x105     /* u8: Pokemon entered so far (modes 22, 23) */
+#define PL_SELCOUNT    (0x105 + PL_SH)     /* u8: Pokemon entered so far (modes 22, 23) */
 
 /* PokelistArg.regulation (+0x14): u8 minPartySize +2, maxPartySize +3 */
 #define PA_REGULATION  0x14
@@ -244,7 +259,11 @@ static inline void draw_hints(EidosUiCtx *c, const char *const *pairs, const u32
 /* PokelistArg */
 #define PA_PARTY       0x00
 
+#ifdef EIDOS_FAMILY_BW2
+#define PA_MODE        0x44
+#else
 #define PA_MODE        0x34
+#endif
 
 /* PlistPlate */
 #define PP_MON         0x00

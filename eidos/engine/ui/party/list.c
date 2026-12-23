@@ -21,7 +21,7 @@ typedef struct PartyView {
 
 static int party_read(PartyView *v)
 {
-    const void *w = party_app_work(91, NULL, NULL);
+    const void *w = party_app_work(PLIST_OVERLAY, NULL, NULL);
     const void *arg;
     void *party;
 
@@ -62,7 +62,11 @@ static int party_read(PartyView *v)
 extern int ov091_POKELIST_GetMoveLearnStatus(const void *work, void *mon, u8 slot) BW_WEAK;
 extern u32 ov091_POKELIST_CheckEvolution(const void *work, void *mon, u32 item) BW_WEAK;
 
+#ifdef EIDOS_FAMILY_BW2
+#define PA_ITEM 0x54            /* PokemonListParam.item (u16)               */
+#else
 #define PA_ITEM 0x44            /* PokelistArg.itemId (u16)                  */
+#endif
 
 static volatile u16 g_pl_label[6];
 static const void *volatile g_pl_label_work;

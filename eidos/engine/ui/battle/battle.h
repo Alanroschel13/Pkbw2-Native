@@ -48,6 +48,39 @@
 #ifndef EIDOS_ENGINE_UI_BATTLE_H
 #define EIDOS_ENGINE_UI_BATTLE_H
 
+/* Where Black 2's battle records differ from Black's (pokebw2's structs,
+ * measured): the view core's upper and lower screens and sub step, the
+ * lower screen's input, the input's buttons and its Pokemon, a gauge's
+ * size.  Everything else the battle interface reads sits where Black's
+ * does. */
+#ifdef EIDOS_FAMILY_BW2
+#define BT_CORE_SUBSEQ   0x1B4u
+#define BT_CORE_SCU      0x1C0u
+#define BT_CORE_LOWER    0x1C4u
+#define BT_LOWER_INPUT   0xBCu
+#define BT_IN_LASTCUR    0x2C6u
+#define BT_IN_BUTTONS    0x2DEu
+#define BT_IN_KEYFLAG    0x2F8u
+#define BT_IN_MONIDX     0x300u
+#define BT_IN_MONS       0x330u
+#define BT_GAUGE_STRIDE  0x84u
+#define BT_OVL_BAG       286u
+#define BT_OVL_PLIST     287u
+#else
+#define BT_CORE_SUBSEQ   0x174u
+#define BT_CORE_SCU      0x17Cu
+#define BT_CORE_LOWER    0x180u
+#define BT_LOWER_INPUT   0xB0u
+#define BT_IN_LASTCUR    0x242u
+#define BT_IN_BUTTONS    0x25Au
+#define BT_IN_KEYFLAG    0x274u
+#define BT_IN_MONIDX     0x27Cu
+#define BT_IN_MONS       0x2A4u
+#define BT_GAUGE_STRIDE  0x80u
+#define BT_OVL_BAG       197u
+#define BT_OVL_PLIST     198u
+#endif
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
