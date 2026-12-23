@@ -260,6 +260,7 @@ static const struct { char c; u8 rows[7]; } FONT[] = {
     { 'N', { 0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11 } },
     { 'U', { 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E } },
     { 'V', { 0x11, 0x11, 0x11, 0x11, 0x11, 0x0A, 0x04 } },
+    { 'W', { 0x11, 0x11, 0x11, 0x15, 0x15, 0x15, 0x0A } },   /* the menu's "W2" mark */
     { ':', { 0x00, 0x0C, 0x0C, 0x00, 0x0C, 0x0C, 0x00 } },
     { 'S', { 0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E } },
     { 'T', { 0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04 } },
@@ -313,15 +314,18 @@ static void text(const PadGeom *g, u8 *rgba, float cx, float cy, const char *s, 
 
 void bw2_pad_draw(int part, u8 *rgba, int h, u32 pressed, const char *left, const char *right)
 {
-    static const u8 BACK[3] = { 0x1C, 0x1C, 0x22 };
+    /* The app's look (the home screen, android/.../HomeActivity.java):
+     * graphite, dark keys, the one cyan accent on the LOG key; A, B, X and Y
+     * keep the console's colours. */
+    static const u8 BACK[3] = { 0x0B, 0x0D, 0x11 };
     static const u8 COLOR[B_COUNT][3] = {
-        { 0x5A, 0x5A, 0x66 }, { 0x5A, 0x5A, 0x66 }, { 0x5A, 0x5A, 0x66 }, { 0x5A, 0x5A, 0x66 },
+        { 0x2A, 0x30, 0x3B }, { 0x2A, 0x30, 0x3B }, { 0x2A, 0x30, 0x3B }, { 0x2A, 0x30, 0x3B },
         { 0xC8, 0x3C, 0x3C }, { 0xD2, 0xB4, 0x32 }, { 0x3C, 0x64, 0xC8 }, { 0x3C, 0xA0, 0x50 },
-        { 0x48, 0x48, 0x54 }, { 0x48, 0x48, 0x54 }, { 0x48, 0x48, 0x54 }, { 0x48, 0x48, 0x54 },
-        { 0x6E, 0x3C, 0x82 },
+        { 0x1F, 0x24, 0x2D }, { 0x1F, 0x24, 0x2D }, { 0x1F, 0x24, 0x2D }, { 0x1F, 0x24, 0x2D },
+        { 0x2E, 0x9C, 0xC4 },
     };
-    static const u8 INK[3] = { 0xF0, 0xF0, 0xF0 };
-    static const u8 DIM[3] = { 0x9A, 0x9A, 0xA8 };
+    static const u8 INK[3] = { 0xF0, 0xF2, 0xF5 };
+    static const u8 DIM[3] = { 0x8A, 0x93, 0xA3 };
     PadGeom g;
     int x, y, b;
 
@@ -394,9 +398,12 @@ void bw2_pad_draw(int part, u8 *rgba, int h, u32 pressed, const char *left, cons
 
 void bw2_menu_draw(u8 *rgba, int w, int h, const char *title, const char *const *items, int n, int sel)
 {
-    static const u8 BACK[3] = { 0x14, 0x14, 0x1A }, ROW[3] = { 0x3A, 0x3A, 0x46 };
-    static const u8 SEL[3] = { 0x6A, 0x3C, 0x9C }, INK[3] = { 0xEE, 0xEE, 0xF2 };
-    static const u8 DIM[3] = { 0xA0, 0xA0, 0xB0 };
+    /* The app's look (HomeActivity.java): a graphite page, cards with a
+     * border, the lit row in the cyan accent with dark text, and the "W2"
+     * mark beside the title. */
+    static const u8 BACK[3] = { 0x0B, 0x0D, 0x11 }, CARD[3] = { 0x14, 0x17, 0x1D };
+    static const u8 EDGE[3] = { 0x26, 0x2B, 0x35 }, BRAND[3] = { 0x4F, 0xD1, 0xFF };
+    static const u8 INK[3] = { 0xF0, 0xF2, 0xF5 }, ON_BRAND[3] = { 0x0B, 0x0D, 0x11 };
     PadGeom g;
     int x, y, i;
 
@@ -408,15 +415,38 @@ void bw2_menu_draw(u8 *rgba, int w, int h, const char *title, const char *const 
             put(&g, rgba, x, y, BACK);
         }
     }
-    text(&g, rgba, (float)w / 2.0f, (float)BW2_MENU_TOP / 2.0f, title, 2, DIM);
-    for (i = 0; i < n; i++) {
-        int y0 = BW2_MENU_TOP + i * BW2_MENU_ROW;
+    /* the mark: a rounded square in the accent */
+    for (y = 7; y < 29; y++) {
+        for (x = 10; x < 32; x++) {
+            int cx = x < 13 ? 13 - x : x > 28 ? x - 28 : 0;
+            int cy = y < 10 ? 10 - y : y > 25 ? y - 25 : 0;
 
-        for (y = y0 + 3; y < y0 + BW2_MENU_ROW - 3; y++) {
-            for (x = 8; x < w - 8; x++) {
-                put(&g, rgba, x, y, i == sel ? SEL : ROW);
+            if (cx * cx + cy * cy <= 9) {
+                put(&g, rgba, x, y, BRAND);
             }
         }
-        text(&g, rgba, (float)w / 2.0f, (float)y0 + (float)BW2_MENU_ROW / 2.0f, items[i], 2, INK);
+    }
+    text(&g, rgba, 21.0f, 18.0f, "W2", 1, ON_BRAND);
+    text(&g, rgba, ((float)w + 40.0f) / 2.0f, 18.0f, title, 1, INK);
+    for (x = 8; x < w - 8; x++) {
+        put(&g, rgba, x, BW2_MENU_TOP - 2, EDGE);
+    }
+    for (i = 0; i < n; i++) {
+        int y0 = BW2_MENU_TOP + i * BW2_MENU_ROW;
+        int top = y0 + 4, bot = y0 + BW2_MENU_ROW - 4;
+
+        for (y = top; y < bot; y++) {
+            for (x = 8; x < w - 8; x++) {
+                int edge = y == top || y == bot - 1 || x == 8 || x == w - 9;
+                int corner = (y == top || y == bot - 1) && (x == 8 || x == w - 9);
+
+                if (corner) {
+                    continue;
+                }
+                put(&g, rgba, x, y, i == sel ? BRAND : edge ? EDGE : CARD);
+            }
+        }
+        text(&g, rgba, (float)w / 2.0f, (float)y0 + (float)BW2_MENU_ROW / 2.0f, items[i], 2,
+             i == sel ? ON_BRAND : INK);
     }
 }
