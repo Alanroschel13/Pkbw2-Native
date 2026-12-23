@@ -28,6 +28,7 @@
  */
 
 #include <stdio.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -136,6 +137,41 @@ static int g_panel;                     /* the lower screen shown as a panel */
 static int g_wide_px = 256;             /* the widened view's width in DS pixels */
 static SDL_FRect g_world_rect, g_ds_rect, g_panel_rect, g_toggle_rect;
 static int g_side;                      /* this frame: the two screens side by side */
+/*
+ * The one-screen layout's own controls, the controller hidden as Black's
+ * eidos plays: a stick that comes up where a finger lands on the left, A and
+ * B at the bottom right, the other buttons in a bar along the top, and
+ * CONTROLE, TELA 2 and the menu at the bottom left.  CONTROLE brings the full
+ * controller (pad.h) back, and hides it again.
+ */
+#define BW2_HUD_PANEL 0x40000000u       /* the lower screen's panel */
+#define BW2_HUD_PADS  0x20000000u       /* the full controller */
+enum { H_CTRL, H_PANEL, H_LOG, H_L, H_Y, H_SELECT, H_START, H_X, H_R, H_A, H_B, H_N };
+typedef struct Bw2Hud {
+    u32 key;
+    const char *label;
+    int shape;
+    SDL_FRect r;
+    int shown;
+    Bw2Img img;
+    int drawn_on, drawn_w, drawn_h;
+} Bw2Hud;
+static Bw2Hud g_hud[H_N] = {
+    { BW2_HUD_PADS, "CONTROLE", BW2_HUD_CHIP }, { BW2_HUD_PANEL, "TELA 2", BW2_HUD_CHIP },
+    { 0x80000000u /* BW2_PAD_LOG */, "=", BW2_HUD_DISC },
+    { BW_KEY_L, "L", BW2_HUD_CHIP }, { BW_KEY_Y, "Y ITEM", BW2_HUD_CHIP },
+    { BW_KEY_SELECT, "SELECT", BW2_HUD_CHIP }, { BW_KEY_START, "START", BW2_HUD_CHIP },
+    { BW_KEY_X, "X MENU", BW2_HUD_CHIP }, { BW_KEY_R, "R", BW2_HUD_CHIP },
+    { BW_KEY_A, "A", BW2_HUD_DISC }, { BW_KEY_B, "B", BW2_HUD_DISC },
+};
+static int g_pads_on = -1;              /* the full controller in the one-screen layout */
+static int g_hud_on;                    /* this frame: the one-screen controls */
+/* the floating stick: the pointer that holds it (a finger slot, or
+ * BW2_FINGERS the mouse), where it landed and where it is */
+static struct { int on, slot; float ox, oy, x, y; } g_stick;
+static float g_stick_r;
+static SDL_FRect g_stick_zone;
+static Bw2Img g_img_ring, g_img_knob;
 static SDL_FRect g_side_top, g_side_low;
 static Bw2Img g_img3d, g_img2d, g_img_toggle, g_img_behind;
 static unsigned g_gl3d;                 /* the GPU's 3D frame, kept as a texture */
@@ -236,6 +272,75 @@ static void bw2_layout(int w, int h)
             g_side_low.x = g_side_top.x + 256.0f * sc;
             g_side_top.y = g_side_low.y = ((float)h - 192.0f * sc) / 2.0f;
         }
+        {
+            /* the one-screen controls (g_hud) */
+            float bar = (float)h * 0.085f, m = (float)h * 0.02f, d = (float)h * 0.19f;
+            float one = bar * 1.6f, word = bar * 3.4f, x;
+            int k;
+
+            if (g_pads_on < 0) {
+                g_pads_on = getenv("EIDOS_BW2_PADS") != NULL;
+            }
+            g_hud_on = !g_pads_on;
+            for (k = 0; k < H_N; k++) {
+                g_hud[k].shown = g_hud_on;
+            }
+            /* the top bar: L, Y, SELECT from the left; R, X, START from the right */
+            x = m;
+            g_hud[H_L].r = (SDL_FRect){ x, m, one, bar };
+            x += one + m;
+            g_hud[H_Y].r = (SDL_FRect){ x, m, word, bar };
+            x += word + m;
+            g_hud[H_SELECT].r = (SDL_FRect){ x, m, word, bar };
+            x = (float)w - m - one;
+            g_hud[H_R].r = (SDL_FRect){ x, m, one, bar };
+            x -= word + m;
+            g_hud[H_X].r = (SDL_FRect){ x, m, word, bar };
+            x -= word + m;
+            g_hud[H_START].r = (SDL_FRect){ x, m, word, bar };
+            /* the bottom left: CONTROLE, TELA 2, the menu */
+            x = m;
+            g_hud[H_CTRL].r = (SDL_FRect){ x, (float)h - m - bar, word * 1.15f, bar };
+            x += word * 1.15f + m;
+            g_hud[H_PANEL].r = (SDL_FRect){ x, (float)h - m - bar, word, bar };
+            x += word + m;
+            g_hud[H_LOG].r = (SDL_FRect){ x, (float)h - m - bar, bar, bar };
+            /* A and B at the bottom right, as a DS's right hand finds them */
+            g_hud[H_A].r = (SDL_FRect){ (float)w - m - d, (float)h - m - d * 1.75f, d, d };
+            g_hud[H_B].r = (SDL_FRect){ (float)w - m * 2.0f - d * 1.85f, (float)h - m - d, d, d };
+            if (g_ds_rect.x >= word * 1.15f + 2.0f * m) {
+                /* room either side of the DS's 4:3 picture: the buttons in
+                 * columns there, off the game's text boxes; L, Y, SELECT and
+                 * the bottom row on the left, R, X, START on the right */
+                float cw = g_ds_rect.x - 2.0f * m, row = bar + m;
+
+                if (cw > word * 1.3f) {
+                    cw = word * 1.3f;
+                }
+                g_hud[H_L].r = (SDL_FRect){ m, m, cw, bar };
+                g_hud[H_Y].r = (SDL_FRect){ m, m + row, cw, bar };
+                g_hud[H_SELECT].r = (SDL_FRect){ m, m + row * 2.0f, cw, bar };
+                g_hud[H_R].r = (SDL_FRect){ (float)w - m - cw, m, cw, bar };
+                g_hud[H_X].r = (SDL_FRect){ (float)w - m - cw, m + row, cw, bar };
+                g_hud[H_START].r = (SDL_FRect){ (float)w - m - cw, m + row * 2.0f, cw, bar };
+                g_hud[H_CTRL].r = (SDL_FRect){ m, (float)h - row * 3.0f, cw, bar };
+                g_hud[H_PANEL].r = (SDL_FRect){ m, (float)h - row * 2.0f, cw, bar };
+                g_hud[H_LOG].r = (SDL_FRect){ m, (float)h - row, bar, bar };
+            }
+            /* the stick: anywhere on the left, between the bars */
+            g_stick_r = (float)h * 0.12f;
+            g_stick_zone = (SDL_FRect){ 0.0f, m * 2.0f + bar, (float)w * 0.42f,
+                                        (float)h - 4.0f * m - 2.0f * bar };
+            if (g_ds_rect.x >= word * 1.15f + 2.0f * m) {
+                g_stick_zone.y = g_hud[H_SELECT].r.y + bar + m;
+                g_stick_zone.h = g_hud[H_CTRL].r.y - m - g_stick_zone.y;
+            }
+            if (!g_hud_on) {
+                /* the full controller: CONTROLE alone, at the top between its sides */
+                g_hud[H_CTRL].shown = 1;
+                g_hud[H_CTRL].r = (SDL_FRect){ ((float)w - word) / 2.0f, m * 0.5f, word, bar * 0.8f };
+            }
+        }
         size = (float)h * 0.12f;
         g_toggle_rect.w = size;
         g_toggle_rect.h = size;
@@ -262,6 +367,17 @@ static void bw2_layout(int w, int h)
                 p->rect.y = ((float)h - p->rect.h) / 2.0f;
             }
         }
+        if (g_hud_on) {
+            g_npads = 0;
+        }
+    } else {
+        int k;
+
+        g_hud_on = 0;
+        for (k = 0; k < H_N; k++) {
+            g_hud[k].shown = 0;
+        }
+        g_stick.on = 0;
     }
     {
         static int last_w, last_h;
@@ -580,7 +696,7 @@ static void bw2_window_input(void)
     BwInputState in = { 0 };
     SDL_Event ev;
     const bool *keys;
-    int on_toggle = 0;
+    int on_toggle = 0, stick_seen;
     float mx, my;
     int w = 1, h = 1;
     size_t i;
@@ -602,6 +718,7 @@ static void bw2_window_input(void)
     }
     bw2_layout(w, h);
     on_toggle = 0;
+    stick_seen = 0;
     keys = SDL_GetKeyboardState(NULL);
     for (i = 0; i < sizeof map / sizeof map[0]; i++) {
         if (keys[map[i].sc]) {
@@ -626,7 +743,40 @@ static void bw2_window_input(void)
             px = mx;
             py = my;
         }
-        if (g_one && !g_side && px >= g_toggle_rect.x && px < g_toggle_rect.x + g_toggle_rect.w
+        {
+            /* the one-screen controls */
+            int k, hit = 0;
+
+            for (k = 0; k < H_N; k++) {
+                const SDL_FRect *r = &g_hud[k].r;
+
+                if (g_hud[k].shown && px >= r->x && px < r->x + r->w && py >= r->y && py < r->y + r->h) {
+                    in.buttons |= g_hud[k].key;
+                    hit = 1;
+                }
+            }
+            if (hit) {
+                continue;
+            }
+            if (g_hud_on && !g_menu) {
+                if (g_stick.on && g_stick.slot == (int)i) {
+                    g_stick.x = px;
+                    g_stick.y = py;
+                    stick_seen = 1;
+                    continue;
+                }
+                if (!g_stick.on && px >= g_stick_zone.x && px < g_stick_zone.x + g_stick_zone.w
+                    && py >= g_stick_zone.y && py < g_stick_zone.y + g_stick_zone.h) {
+                    g_stick.on = 1;
+                    g_stick.slot = (int)i;
+                    g_stick.ox = g_stick.x = px;
+                    g_stick.oy = g_stick.y = py;
+                    stick_seen = 1;
+                    continue;
+                }
+            }
+        }
+        if (g_one && !g_side && !g_hud_on && px >= g_toggle_rect.x && px < g_toggle_rect.x + g_toggle_rect.w
             && py >= g_toggle_rect.y && py < g_toggle_rect.y + g_toggle_rect.h) {
             on_toggle = 1;
             continue;
@@ -676,7 +826,47 @@ static void bw2_window_input(void)
             }
         }
     }
+    if (g_stick.on && !stick_seen) {
+        g_stick.on = 0;
+    }
+    if (g_stick.on) {
+        /* the stick: eight ways past a small dead zone; dragged further than
+         * its ring, the ring follows the finger */
+        float dx = g_stick.x - g_stick.ox, dy = g_stick.y - g_stick.oy;
+        float len = sqrtf(dx * dx + dy * dy);
+
+        if (len > g_stick_r) {
+            g_stick.ox = g_stick.x - dx * g_stick_r / len;
+            g_stick.oy = g_stick.y - dy * g_stick_r / len;
+        }
+        if (len > g_stick_r * 0.25f) {
+            if (dx > len * 0.38f) {
+                in.buttons |= BW_KEY_RIGHT;
+            } else if (dx < -len * 0.38f) {
+                in.buttons |= BW_KEY_LEFT;
+            }
+            if (dy > len * 0.38f) {
+                in.buttons |= BW_KEY_DOWN;
+            } else if (dy < -len * 0.38f) {
+                in.buttons |= BW_KEY_UP;
+            }
+        }
+    }
     g_lit = in.buttons;
+    {
+        static u32 hud_held;
+        u32 hud_edge = in.buttons & ~hud_held & (BW2_HUD_PANEL | BW2_HUD_PADS);
+
+        hud_held = in.buttons;
+        if (hud_edge & BW2_HUD_PANEL) {
+            g_panel = !g_panel;
+        }
+        if (hud_edge & BW2_HUD_PADS) {
+            g_pads_on = !g_pads_on;
+            g_stick.on = 0;
+            printf("--- controle %s\n", g_pads_on ? "completo" : "escondido");
+        }
+    }
     {
         static int toggle_held;
 
@@ -753,7 +943,7 @@ static void bw2_window_input(void)
         in.buttons = 0;
         in.touch = 0;
     }
-    in.buttons &= ~BW2_PAD_LOG;
+    in.buttons &= ~(BW2_PAD_LOG | BW2_HUD_PANEL | BW2_HUD_PADS);
     bw_input_set_host(&in);
 }
 
@@ -1000,7 +1190,71 @@ static void bw2_present_panel(void)
         bw2_img_set(&g_img_toggle, icon, 32, 32, 1);
         drawn = g_panel;
     }
-    bw2_img_draw(&g_img_toggle, &g_toggle_rect);
+    if (!g_hud_on) {
+        bw2_img_draw(&g_img_toggle, &g_toggle_rect);
+    }
+}
+
+/* A control's picture at the size it shows (twice that, smoothed). */
+static void bw2_hud_pic(Bw2Img *im, const SDL_FRect *r, const char *label, int shape, int on, int *drawn_on,
+                        int *drawn_w, int *drawn_h)
+{
+    static u8 *buf;
+    static size_t size;
+    int w = (int)(r->w * g_px_k * 2.0f), h = (int)(r->h * g_px_k * 2.0f);
+    size_t need;
+
+    w = w < 8 ? 8 : w > 1024 ? 1024 : w;
+    h = h < 8 ? 8 : h > 1024 ? 1024 : h;
+    if (*drawn_on == on && *drawn_w == w && *drawn_h == h) {
+        return;
+    }
+    need = (size_t)w * (size_t)h * 4u;
+    if (need > size) {
+        free(buf);
+        buf = (u8 *)malloc(need);
+        size = buf != NULL ? need : 0;
+    }
+    if (buf == NULL) {
+        return;
+    }
+    bw2_hud_draw(buf, w, h, label, shape, on);
+    bw2_img_set(im, buf, w, h, 1);
+    *drawn_on = on;
+    *drawn_w = w;
+    *drawn_h = h;
+}
+
+/* The one-screen controls: the bar, A and B, and the stick while a finger
+ * holds it. */
+static void bw2_present_hud(void)
+{
+    int k;
+
+    for (k = 0; k < H_N; k++) {
+        Bw2Hud *c = &g_hud[k];
+        int on = (g_lit & c->key) != 0 || (c->key == BW2_HUD_PANEL && g_panel);
+
+        if (!c->shown) {
+            continue;
+        }
+        if (c->drawn_w == 0) {
+            c->drawn_on = -1;
+        }
+        bw2_hud_pic(&c->img, &c->r, c->label, c->shape, on, &c->drawn_on, &c->drawn_w, &c->drawn_h);
+        bw2_img_draw(&c->img, &c->r);
+    }
+    if (g_stick.on) {
+        static int ring_on = -1, ring_w, ring_h, knob_on = -1, knob_w, knob_h;
+        float kr = g_stick_r * 0.45f;
+        SDL_FRect ring = { g_stick.ox - g_stick_r, g_stick.oy - g_stick_r, g_stick_r * 2.0f, g_stick_r * 2.0f };
+        SDL_FRect knob = { g_stick.x - kr, g_stick.y - kr, kr * 2.0f, kr * 2.0f };
+
+        bw2_hud_pic(&g_img_ring, &ring, NULL, BW2_HUD_RING, 0, &ring_on, &ring_w, &ring_h);
+        bw2_hud_pic(&g_img_knob, &knob, NULL, BW2_HUD_KNOB, 0, &knob_on, &knob_w, &knob_h);
+        bw2_img_draw(&g_img_ring, &ring);
+        bw2_img_draw(&g_img_knob, &knob);
+    }
 }
 
 /* The buttons and the LOG menu over the screens. */
@@ -1028,6 +1282,7 @@ static void bw2_present_over(void)
     }
     if (g_one) {
         bw2_present_panel();
+        bw2_present_hud();
     }
     if (g_menu) {
         static const char *const title = "MENU DE DEPURACAO";

@@ -56,6 +56,14 @@ u32 bw2_pad_hit(int part, int h, float x, float y);
  * SELECT): digits, space, ':' and the letters A-I L-P R-V X Y. */
 void bw2_pad_draw(int part, u8 *rgba, int h, u32 pressed, const char *left, const char *right);
 
+/* The one-screen layout's touch controls (the controller hidden, as Black's
+ * eidos plays): a picture w x h, RGBA, see-through where nothing is drawn.
+ * BW2_HUD_CHIP a pill with `label`, BW2_HUD_DISC a round button, BW2_HUD_RING
+ * the floating stick's base, BW2_HUD_KNOB its knob; "=" as the label is the
+ * menu's three bars.  `on`: pressed. */
+enum { BW2_HUD_CHIP = 0, BW2_HUD_DISC, BW2_HUD_RING, BW2_HUD_KNOB };
+void bw2_hud_draw(u8 *rgba, int w, int h, const char *label, int shape, int on);
+
 /* The debug menu the LOG button opens: a picture w x h, RGBA, the title
  * in the band above the rows and one row of BW2_MENU_ROW pixels an item
  * from BW2_MENU_TOP, `sel` lit.  The font's letters, digits, space and ':'. */
