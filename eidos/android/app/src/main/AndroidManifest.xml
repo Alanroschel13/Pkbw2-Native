@@ -43,11 +43,24 @@
             android:configChanges="layoutDirection|locale|grammaticalGender|fontScale|fontWeightAdjustment|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
             android:preferMinimalPostProcessing="true"
             android:exported="true" >
+        </activity>
+        <!-- the White 2 build's home screen (HomeActivity): its Play starts
+             EidosActivity -->
+        <activity android:name="org.projectholon.eidos.HomeActivity"
+            android:label="@string/app_name"
+            android:theme="@android:style/Theme.Material.NoActionBar"
+            android:exported="false" />
+        <!-- the launcher: EidosActivity, or HomeActivity in the White 2 build
+             (app/build.gradle, eidosLauncher) -->
+        <activity-alias android:name="org.projectholon.eidos.Launcher"
+            android:targetActivity="${eidosLauncher}"
+            android:label="@string/app_name"
+            android:exported="true" >
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+        </activity-alias>
     </application>
 
 </manifest>

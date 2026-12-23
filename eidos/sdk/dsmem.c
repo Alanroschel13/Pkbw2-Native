@@ -178,7 +178,7 @@ struct IoAccess {
     BwIoAccessHook fn;
 };
 
-#define IO_ACCESS_MAX 4
+#define IO_ACCESS_MAX 6
 static struct IoAccess g_access[IO_ACCESS_MAX];
 static int             g_access_count;
 

@@ -9,6 +9,7 @@
  * one R on top, the diamond, LOG and START.  The cross reads diagonals: a
  * finger between two arms presses both.
  */
+#include <math.h>
 #include <string.h>
 
 #include "input.h"
@@ -260,6 +261,7 @@ static const struct { char c; u8 rows[7]; } FONT[] = {
     { 'N', { 0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11 } },
     { 'U', { 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E } },
     { 'V', { 0x11, 0x11, 0x11, 0x11, 0x11, 0x0A, 0x04 } },
+    { 'W', { 0x11, 0x11, 0x11, 0x15, 0x15, 0x15, 0x0A } },   /* the menu's "W2" mark */
     { ':', { 0x00, 0x0C, 0x0C, 0x00, 0x0C, 0x0C, 0x00 } },
     { 'S', { 0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E } },
     { 'T', { 0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04 } },
@@ -311,24 +313,107 @@ static void text(const PadGeom *g, u8 *rgba, float cx, float cy, const char *s, 
     }
 }
 
+/* ---- the buttons' look: the player's other ports' touch controls ----
+ *
+ * After the Galar X6 Native app's (touch_ui.c bubble, menu_icon): frosted
+ * bubbles, each a soft shadow, a dark rim, a grey body, a small gloss spot
+ * and a light ring, the label in white; a press shrinks the bubble a little
+ * and brightens it.  The cross's arms carry a white dot towards their
+ * direction, LOG is the settings bubble (three bars).  Drawn at
+ * BW2_PAD_K times the picture's size with smooth edges; the hit areas stay
+ * in the picture's units. */
+
+#define K ((float)BW2_PAD_K)
+
+static void blend(const PadGeom *g, u8 *rgba, int x, int y, const u8 c[3], float a)
+{
+    if (x >= 0 && x < g->w && y >= 0 && y < g->h && a > 0.0f) {
+        u8 *p = rgba + ((size_t)y * (size_t)g->w + (size_t)x) * 4;
+        int k;
+
+        if (a > 1.0f) {
+            a = 1.0f;
+        }
+        for (k = 0; k < 3; k++) {
+            p[k] = (u8)((float)p[k] + ((float)c[k] - (float)p[k]) * a + 0.5f);
+        }
+        p[3] = 255;
+    }
+}
+
+/* A pill (a disc when hw == hh) centred at x, y, in drawing pixels: filled,
+ * or a ring `ring` wide inside its edge (ring > 0). */
+static void pill(const PadGeom *g, u8 *rgba, float cx, float cy, float hw, float hh,
+                 float ring, const u8 c[3], float a)
+{
+    int x0 = (int)(cx - hw - 2.0f), x1 = (int)(cx + hw + 2.0f);
+    int y0 = (int)(cy - hh - 2.0f), y1 = (int)(cy + hh + 2.0f);
+    int x, y;
+
+    for (y = y0; y <= y1; y++) {
+        for (x = x0; x <= x1; x++) {
+            float dx = (float)x + 0.5f - cx, dy = (float)y + 0.5f - cy;
+            float qx, d, cov;
+
+            dx = dx < 0.0f ? -dx : dx;
+            dy = dy < 0.0f ? -dy : dy;
+            qx = dx - (hw - hh);
+            if (qx < 0.0f) {
+                qx = 0.0f;
+            }
+            d = sqrtf(qx * qx + dy * dy) - hh;      /* < 0 inside */
+            if (ring > 0.0f) {
+                float m = d + ring / 2.0f;
+
+                d = (m < 0.0f ? -m : m) - ring / 2.0f;
+            }
+            cov = 0.5f - d;
+            if (cov > 0.0f) {
+                blend(g, rgba, x, y, c, a * (cov > 1.0f ? 1.0f : cov));
+            }
+        }
+    }
+}
+
+static void bubble(const PadGeom *g, u8 *rgba, float cx, float cy, float hw, float hh, int on)
+{
+    static const u8 BLACK[3] = { 0, 0, 0 }, WHITE[3] = { 255, 255, 255 };
+    static const u8 RING[3] = { 235, 236, 240 };
+    int v = on ? 112 : 52;
+    u8 rim[3], body[3];
+    float k = on ? 0.95f : 1.0f, r;
+
+    rim[0] = rim[1] = (u8)(v / 2);
+    rim[2] = (u8)(v / 2 + 2);
+    body[0] = (u8)v;
+    body[1] = (u8)(v + 2);
+    body[2] = (u8)(v + 6);
+    hw *= k;
+    hh *= k;
+    r = hh;
+    pill(g, rgba, cx, cy + r * 0.05f, hw * 1.02f, hh * 1.02f, 0.0f, BLACK, 0.18f);
+    pill(g, rgba, cx, cy, hw, hh, 0.0f, rim, 0.40f);
+    pill(g, rgba, cx, cy, hw - r * 0.1f, hh * 0.90f, 0.0f, body, on ? 0.70f : 0.45f);
+    pill(g, rgba, cx - hw + hh * 0.72f, cy - hh * 0.38f, r * 0.22f, r * 0.22f, 0.0f, WHITE, 0.10f);
+    pill(g, rgba, cx, cy, hw - r * 0.1f, hh * 0.90f, r * 0.07f > 1.5f ? r * 0.07f : 1.5f, RING,
+         on ? 0.80f : 0.50f);
+}
+
 void bw2_pad_draw(int part, u8 *rgba, int h, u32 pressed, const char *left, const char *right)
 {
-    static const u8 BACK[3] = { 0x1C, 0x1C, 0x22 };
-    static const u8 COLOR[B_COUNT][3] = {
-        { 0x5A, 0x5A, 0x66 }, { 0x5A, 0x5A, 0x66 }, { 0x5A, 0x5A, 0x66 }, { 0x5A, 0x5A, 0x66 },
-        { 0xC8, 0x3C, 0x3C }, { 0xD2, 0xB4, 0x32 }, { 0x3C, 0x64, 0xC8 }, { 0x3C, 0xA0, 0x50 },
-        { 0x48, 0x48, 0x54 }, { 0x48, 0x48, 0x54 }, { 0x48, 0x48, 0x54 }, { 0x48, 0x48, 0x54 },
-        { 0x6E, 0x3C, 0x82 },
-    };
-    static const u8 INK[3] = { 0xF0, 0xF0, 0xF0 };
-    static const u8 DIM[3] = { 0x9A, 0x9A, 0xA8 };
-    PadGeom g;
+    static const u8 BACK[3] = { 0x0B, 0x0D, 0x11 };
+    static const u8 INK[3] = { 0xF4, 0xF5, 0xF8 };
+    static const u8 DIM[3] = { 0x8A, 0x93, 0xA3 };
+    PadGeom g, d;               /* g: the picture's units, d: the drawing's */
     int x, y, b;
 
     geom(part, h, &g);
-    for (y = 0; y < h; y++) {
-        for (x = 0; x < g.w; x++) {
-            put(&g, rgba, x, y, BACK);
+    d = g;
+    d.w = g.w * BW2_PAD_K;
+    d.h = h * BW2_PAD_K;
+    for (y = 0; y < d.h; y++) {
+        for (x = 0; x < d.w; x++) {
+            put(&d, rgba, x, y, BACK);
         }
     }
     if (h < BW2_PAD_MIN_H) {
@@ -336,67 +421,76 @@ void bw2_pad_draw(int part, u8 *rgba, int h, u32 pressed, const char *left, cons
     }
     for (b = 0; b < B_COUNT; b++) {
         float bx, by, hw, hh;
-        u8 c[3];
-        int k;
+        int on;
 
         if (!in_part(part, b)) {
             continue;
         }
         place(&g, b, &bx, &by, &hw, &hh);
-        for (k = 0; k < 3; k++) {
-            int v = COLOR[b][k];
+        on = (pressed & BUTTONS[b].key) != 0;
+        bx *= K;
+        by *= K;
+        hw *= K;
+        hh *= K;
+        bubble(&d, rgba, bx, by, hw, hh, on);
+        if (b <= B_RIGHT) {
+            /* a cross arm: a white dot towards its direction */
+            static const u8 WHITE[3] = { 255, 255, 255 };
+            float ox = b == B_LEFT ? -0.42f : b == B_RIGHT ? 0.42f : 0.0f;
+            float oy = b == B_UP ? -0.42f : b == B_DOWN ? 0.42f : 0.0f;
 
-            c[k] = (u8)((pressed & BUTTONS[b].key) ? (v + 255) / 2 : v);
-        }
-        for (y = (int)(by - hh); y <= (int)(by + hh); y++) {
-            for (x = (int)(bx - hw); x <= (int)(bx + hw); x++) {
-                float dx = (float)x + 0.5f - bx, dy = (float)y + 0.5f - by;
-                int in;
+            pill(&d, rgba, bx + ox * hh, by + oy * hh, hh * 0.22f, hh * 0.22f, 0.0f, WHITE, 0.9f);
+        } else if (b == B_LOG) {
+            /* the settings bubble: three white bars */
+            static const u8 WHITE[3] = { 255, 255, 255 };
+            float bw = hh * 0.95f, bh = hh * 0.13f;
+            int i;
 
-                if (BUTTONS[b].round) {
-                    in = dx * dx + dy * dy <= hw * hw;
-                } else {
-                    /* a bar with ends as round as it is tall */
-                    float ex = dx < 0 ? -dx : dx;
-
-                    ex -= hw - hh;
-                    in = ex <= 0 ? (dy <= hh && dy >= -hh) : ex * ex + dy * dy <= hh * hh;
-                }
-                if (in) {
-                    put(&g, rgba, x, y, c);
-                }
+            for (i = -1; i <= 1; i++) {
+                pill(&d, rgba, bx, by + (float)i * hh * 0.32f, bw / 2.0f, bh / 2.0f, 0.0f, WHITE,
+                     0.95f);
             }
-        }
-        if (BUTTONS[b].label[0] != '\0') {
-            int scale = (BUTTONS[b].round && g.r >= 14.0f) ? 2 : 1;
+        } else if (BUTTONS[b].label[0] != '\0') {
+            int n = (int)strlen(BUTTONS[b].label);
+            /* a letter as tall as about half the bubble; a word fits its bar */
+            int scale = (int)(hh * (n == 1 ? 1.0f : 0.8f) / 7.0f);
+            int fit = (int)(hw * 1.6f / (float)(n * 6));
 
-            text(&g, rgba, bx, by, BUTTONS[b].label, scale, INK);
+            if (scale > fit) {
+                scale = fit;
+            }
+            text(&d, rgba, bx, by, BUTTONS[b].label, scale < 1 ? 1 : scale, INK);
         }
     }
     if (part == BW2_PAD_FULL) {
-        float y0 = (float)g.bot_y + (float)g.bot_h / 2.0f;
+        float y0 = ((float)g.bot_y + (float)g.bot_h / 2.0f) * K;
 
         if (left != NULL) {
-            text(&g, rgba, 38.0f, y0, left, 1, DIM);
+            text(&d, rgba, 38.0f * K, y0, left, BW2_PAD_K, DIM);
         }
         if (right != NULL) {
-            text(&g, rgba, 218.0f, y0, right, 1, DIM);
+            text(&d, rgba, 218.0f * K, y0, right, BW2_PAD_K, DIM);
         }
     } else if (part == BW2_PAD_LEFT) {
         if (left != NULL) {
-            text(&g, rgba, (float)g.w / 2.0f, (float)g.bot_y - 20.0f, left, 1, DIM);
+            text(&d, rgba, (float)d.w / 2.0f, ((float)g.bot_y - 20.0f) * K, left, BW2_PAD_K, DIM);
         }
         if (right != NULL) {
-            text(&g, rgba, (float)g.w / 2.0f, (float)g.bot_y - 8.0f, right, 1, DIM);
+            text(&d, rgba, (float)d.w / 2.0f, ((float)g.bot_y - 8.0f) * K, right, BW2_PAD_K, DIM);
         }
     }
 }
 
+#undef K
+
 void bw2_menu_draw(u8 *rgba, int w, int h, const char *title, const char *const *items, int n, int sel)
 {
-    static const u8 BACK[3] = { 0x14, 0x14, 0x1A }, ROW[3] = { 0x3A, 0x3A, 0x46 };
-    static const u8 SEL[3] = { 0x6A, 0x3C, 0x9C }, INK[3] = { 0xEE, 0xEE, 0xF2 };
-    static const u8 DIM[3] = { 0xA0, 0xA0, 0xB0 };
+    /* The app's look (HomeActivity.java): a graphite page, cards with a
+     * border, the lit row in the cyan accent with dark text, and the "W2"
+     * mark beside the title. */
+    static const u8 BACK[3] = { 0x0B, 0x0D, 0x11 }, CARD[3] = { 0x14, 0x17, 0x1D };
+    static const u8 EDGE[3] = { 0x26, 0x2B, 0x35 }, BRAND[3] = { 0x4F, 0xD1, 0xFF };
+    static const u8 INK[3] = { 0xF0, 0xF2, 0xF5 }, ON_BRAND[3] = { 0x0B, 0x0D, 0x11 };
     PadGeom g;
     int x, y, i;
 
@@ -408,15 +502,38 @@ void bw2_menu_draw(u8 *rgba, int w, int h, const char *title, const char *const 
             put(&g, rgba, x, y, BACK);
         }
     }
-    text(&g, rgba, (float)w / 2.0f, (float)BW2_MENU_TOP / 2.0f, title, 2, DIM);
-    for (i = 0; i < n; i++) {
-        int y0 = BW2_MENU_TOP + i * BW2_MENU_ROW;
+    /* the mark: a rounded square in the accent */
+    for (y = 7; y < 29; y++) {
+        for (x = 10; x < 32; x++) {
+            int cx = x < 13 ? 13 - x : x > 28 ? x - 28 : 0;
+            int cy = y < 10 ? 10 - y : y > 25 ? y - 25 : 0;
 
-        for (y = y0 + 3; y < y0 + BW2_MENU_ROW - 3; y++) {
-            for (x = 8; x < w - 8; x++) {
-                put(&g, rgba, x, y, i == sel ? SEL : ROW);
+            if (cx * cx + cy * cy <= 9) {
+                put(&g, rgba, x, y, BRAND);
             }
         }
-        text(&g, rgba, (float)w / 2.0f, (float)y0 + (float)BW2_MENU_ROW / 2.0f, items[i], 2, INK);
+    }
+    text(&g, rgba, 21.0f, 18.0f, "W2", 1, ON_BRAND);
+    text(&g, rgba, ((float)w + 40.0f) / 2.0f, 18.0f, title, 1, INK);
+    for (x = 8; x < w - 8; x++) {
+        put(&g, rgba, x, BW2_MENU_TOP - 2, EDGE);
+    }
+    for (i = 0; i < n; i++) {
+        int y0 = BW2_MENU_TOP + i * BW2_MENU_ROW;
+        int top = y0 + 4, bot = y0 + BW2_MENU_ROW - 4;
+
+        for (y = top; y < bot; y++) {
+            for (x = 8; x < w - 8; x++) {
+                int edge = y == top || y == bot - 1 || x == 8 || x == w - 9;
+                int corner = (y == top || y == bot - 1) && (x == 8 || x == w - 9);
+
+                if (corner) {
+                    continue;
+                }
+                put(&g, rgba, x, y, i == sel ? BRAND : edge ? EDGE : CARD);
+            }
+        }
+        text(&g, rgba, (float)w / 2.0f, (float)y0 + (float)BW2_MENU_ROW / 2.0f, items[i], 2,
+             i == sel ? ON_BRAND : INK);
     }
 }

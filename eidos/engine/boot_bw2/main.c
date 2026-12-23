@@ -87,7 +87,7 @@ typedef struct Bw2PadPic {
     SDL_Texture *tex;
     u32 drawn;                          /* the buttons lit in the picture */
     int drawn_h, drawn_gen;
-    u8 px[BW2_PAD_W * BW2_PAD_MAX_H * 4];
+    u8 px[BW2_PAD_PX];
 } Bw2PadPic;
 static Bw2PadPic g_pads[2];
 static int g_npads;
@@ -207,7 +207,12 @@ static int bw2_window_open(void)
         for (i = 0; i < 2 && g_renderer != NULL; i++) {
             /* as wide as the full picture: a side one uses its left part */
             g_pads[i].tex = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_RGBA32,
-                                              SDL_TEXTUREACCESS_STREAMING, BW2_PAD_W, BW2_PAD_MAX_H);
+                                              SDL_TEXTUREACCESS_STREAMING, BW2_PAD_W * BW2_PAD_K,
+                                              BW2_PAD_MAX_H * BW2_PAD_K);
+            if (g_pads[i].tex != NULL) {
+                /* drawn at BW2_PAD_K times its size: smooth when scaled */
+                SDL_SetTextureScaleMode(g_pads[i].tex, SDL_SCALEMODE_LINEAR);
+            }
             g_pads[i].drawn_gen = -1;
         }
     }
@@ -391,9 +396,9 @@ static void bw2_window_present(void)
 
         for (k = 0; k < g_npads; k++) {
             Bw2PadPic *p = &g_pads[k];
-            int pw = p->part == BW2_PAD_FULL ? BW2_PAD_W : BW2_PAD_SIDE_W;
-            SDL_Rect area = { 0, 0, pw, p->h };
-            SDL_FRect src = { 0.0f, 0.0f, (float)pw, (float)p->h };
+            int pw = (p->part == BW2_PAD_FULL ? BW2_PAD_W : BW2_PAD_SIDE_W) * BW2_PAD_K;
+            SDL_Rect area = { 0, 0, pw, p->h * BW2_PAD_K };
+            SDL_FRect src = { 0.0f, 0.0f, (float)pw, (float)(p->h * BW2_PAD_K) };
 
             if (g_lit != p->drawn || p->h != p->drawn_h || g_status_gen != p->drawn_gen) {
                 bw2_pad_draw(p->part, p->px, p->h, g_lit, g_status_left, g_status_right);

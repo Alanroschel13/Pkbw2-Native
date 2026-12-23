@@ -550,6 +550,8 @@ unsigned int bw_code_index(unsigned int at)
     }
     fn = bw_code_resolver(at, &name);
     if (fn == NULL) {
+        /* the call traps next: say which address it was */
+        fprintf(stderr, "ds call: 0x%08X -> nenhuma funcao desta build (a chamada falha)\n", at);
         return at;
     }
     for (i = 0; i < nreported && reported[i] != at; i++) {

@@ -2991,6 +2991,29 @@ class Link:
                     best = (n, a, size)
         return best
 
+    def _other_overlay_object(self, st, n, a):
+        """(own name, address, 0) when another overlay of the build defines
+        the datum `n` at `a` in its C, else None.
+
+        pokebw2: a table one overlay names and another defines (ov012's
+        event_3d_demo.c queues ov293's gDemo3DProcFunctions) is a host
+        object in the defining overlay, and that overlay's own code reads
+        it there.  Bound to the DS address instead, the reader got the raw
+        words of the window: DS addresses of static functions, which no
+        entry table resolves.  Bound to the object, every overlay reads the
+        one table, with host function pointers."""
+        for w in self.al.windows(a):
+            st2 = self.state.get(w)
+            if st2 is None or st2 is st or not st2.ov.owns(a):
+                continue
+            u = getattr(st2, "defs", {}).get(n)
+            if u is None or n in u.scan.func_defs or n in u.private:
+                continue
+            if (a, st2.ov.tag) not in self.al.sdk_by_name.get(n, ()):
+                continue
+            return (self.own(st2, n), a, 0)
+        return None
+
     def _data(self, st):
         ov = st.ov
         conflicts = set()
@@ -3005,6 +3028,20 @@ class Link:
                             "overlay" if self.al.in_any_window(a) else "other")
             port = self.port_object_at(a) if a >= CONST_LIMIT else None
             if n in conflicts and a >= CONST_LIMIT and port is None:
+                # pokebw2: a table named in an initialiser that another
+                # overlay defines in C (script_plugin.c's SCRIPT_PLUGIN_TABLE
+                # names ov050..ov068's command tables) is that overlay's
+                # object, not a cell filled from the window's raw words: those
+                # hold the ROM's ARM addresses of the commands, and VM_Run
+                # called one (an invalid call_indirect).
+                other = (self._other_overlay_object(st, n, a)
+                         if self.al.CONFIG_INDEX else None)
+                if other is not None:
+                    e["bind"] = "HOST"
+                    e["host"] = other
+                    e["size"] = 0
+                    st.renames[n] = other[0]
+                    continue
                 nxt = [b for b in bounds if b > a]
                 size = min((nxt[0] - a) if nxt else 0x100, 0x1000)
                 e["bind"] = "OBJECT"
@@ -3012,11 +3049,16 @@ class Link:
                 st.renames[n] = self.own(st, n)
                 st.objects[n] = e
                 continue
+            other = (self._other_overlay_object(st, n, a)
+                     if a >= CONST_LIMIT and port is None and self.al.CONFIG_INDEX else None)
             if a < CONST_LIMIT:
                 e["bind"] = "CONST"
             elif port is not None:
                 e["bind"] = "HOST"
                 e["host"] = port
+            elif other is not None:
+                e["bind"] = "HOST"
+                e["host"] = other
             else:
                 e["bind"] = "DS"
             e["size"] = 0

@@ -44,7 +44,13 @@ int bw2_pad_side_h(int win_w, int win_h);
  * BW2_PAD_FULL (BW2_PAD_W x h) or a side (BW2_PAD_SIDE_W x h). */
 u32 bw2_pad_hit(int part, int h, float x, float y);
 
-/* A picture, RGBA, its part's width x h; the buttons in `pressed` lit.
+/* The drawing is BW2_PAD_K times the picture's size (smooth edges on a
+ * phone's screen); BW2_PAD_PX bytes hold the largest. */
+#define BW2_PAD_K  3
+#define BW2_PAD_PX (BW2_PAD_W * BW2_PAD_K * BW2_PAD_MAX_H * BW2_PAD_K * 4)
+
+/* A picture, RGBA, its part's width x h times BW2_PAD_K in pixels; the
+ * buttons in `pressed` lit.
  * `left` and `right` (may be NULL) are short status texts (the full
  * picture: either side of START/SELECT; the left side picture: both, above
  * SELECT): digits, space, ':' and the letters A-I L-P R-V X Y. */

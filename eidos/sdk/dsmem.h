@@ -243,7 +243,7 @@ void bw_game_globals_register(void);
  * pointer is returned (so before the matched code's store through it lands);
  * `fn(0, 1)` runs at the top of every bw_io_sync, so whatever the last
  * access left pending is drained at the synchronisation points.  At most
- * four ranges, never overlapping; bw_ds_reset clears them like the write
+ * six ranges, never overlapping; bw_ds_reset clears them like the write
  * hooks.  engine/g3d/hw3d.c is the user and documents the protocol.
  */
 typedef void (*BwIoAccessHook)(u32 addr, int sync);

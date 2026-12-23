@@ -657,6 +657,53 @@ demo do logo. O que foi preciso para chegar lá:
 - **Captura sem janela:** `EIDOS_BW2_SHOT=<arquivo.ppm>` grava as duas telas no último frame de uma execução com
   limite. `EIDOS_BW2_REGS=1` imprime DISPCNT, brilho mestre, POWCNT e VRAMCNT nesse momento.
 
+### O DS Protect: emulação fiel
+
+Depois do nome do rival, o `GameSystem_Init` carrega o ov337 e chama o DS Protect, a biblioteca anticópia da
+Nintendo. No pokebw2 ela é asm do mwcc, e o código no overlay é cifrado e se modifica ao rodar. O port não a desliga
+nem finge que ela passou. Ele roda o próprio código do overlay, com os bytes do cartucho do jogador, e responde ao
+hardware que as checagens consultam como o console e o cartucho reais responderiam. As checagens decidem sozinhas.
+
+- **Interpretador ARM** (`sdk/armint.[ch]`, testado em `tests/test_armint.c` e no CI): ARMv5TE em modo ARM, com a
+  memória por callbacks.
+- **Runtime** (`sdk/bw2/dsprot_bw2.c`):
+  - roda a função pelo endereço dela na janela do overlay;
+  - ponteiros do host cruzam como handles;
+  - a pilha é um buffer próprio;
+  - antes de rodar, troca os callbacks que o jogo gravou em `DSProt_Callbacks` (no endereço DS) por handles, e
+    depois os devolve.
+- **Pontes do SDK:** `OS_GetMacAddress`, `OS_GetOwnerInfo`, as travas e o `CARDi_ReadRom` respondem pelo endereço
+  da versão (`cmake/bw2.cmake` lê do `symbols.txt`).
+- **Porta do cartucho:** ROMCTRL, os bytes de comando e o registro de dados respondem com os bytes do dump do
+  jogador (`header.bin`, `arm9.bin`, `arm7.bin`), com a decodificação de uma ROM de máscara:
+  - o endereço dá a volta na capacidade do chip;
+  - abaixo de 0x8000 lê a página em `0x8000 + (end & 0x1FF)`;
+  - o ID do chip (B8) é o que o boot deixou em 0x02FFFC00.
+- **O SDK do jogo usa a mesma porta:** um gancho de acesso no ROMCTRL entrega uma palavra a cada consulta. O host do
+  wasm repassa 0x040001A0..A8.
+- **Cabeçalho no boot:** o firmware copia o cabeçalho do cartucho para 0x02FFFE00, e o `CARD_Init` o copia para
+  0x02FFFA80. O `bw_port_reset` do BW2 faz a parte do firmware (`bw2_card_boot_reset`). Sem o cabeçalho, a
+  proteção lia o endereço errado e concluía "adulterado".
+- **A soma de verificação do jogo** (`sdk/bw2/dsprot_port.h`, aplicada pelo `dsaddr.py` em quem inclui
+  `dsprot/dsprot.h`):
+  - lê os bytes do stub na janela, e não o endereço da função do host;
+  - usa a semântica de deslocamento do ARM. O laço desloca de 37 até 1, e um deslocamento de 32 ou mais dá 0 no ARM
+    e dá a volta no wasm.
+- **Substitutos:** `stubs/ov_bw2/ov337_dsprot.c` e `ov165_dsprot.c` só repassam as chamadas (`--port-ov-dir`).
+- **Rastreamento:** `EIDOS_DSPROT_TRACE=1` mostra os saltos para fora do overlay, os comandos do cartucho, os
+  callbacks e a soma de cada stub.
+
+Resultado com o White 2 do jogador: `DSProt_Init` (10842 instruções), `CallRunChecks2` e `CallRunChecks1` (495344
+cada) rodam, e o jogo segue pelo callback "nop", o de cartucho legítimo.
+
+Logo depois vem a demo 3D de abertura (ov293). O ov012 enfileira a `gDemo3DProcFunctions` do ov293 pelo endereço DS
+e lia as palavras cruas da janela, que são endereços de funções `static` que nenhuma tabela resolve. Agora o
+`ovlink.py` (só no pokebw2) liga a referência de um overlay a um dado que outro overlay define em C ao objeto do
+overlay que o define, que é o que o código desse overlay lê. Isso vale para 174 nomes.
+
+Pendente: os 0x88 bytes depois do programa (a assinatura que o `CARD_Init` lê em `rom_size`) não estão no extract.
+Hoje a leitura dá zeros, com um aviso no log.
+
 ## Mapa das referências do Eidos
 
 O Eidos cita funções do Black em três lugares: os arquivos do aletheia listados no `cmake/`, os `stubs/reimpl_<endereço>.c`

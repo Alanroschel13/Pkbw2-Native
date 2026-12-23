@@ -35,6 +35,10 @@ android {
         // (android/build.py --app-id, --app-name: the Black 2 / White 2 one)
         applicationId(project.findProperty('eidos.appId') ?: "org.projectholon.eidos")
         resValue "string", "app_name", (project.findProperty('eidos.appName') ?: "eidos")
+        // the White 2 build opens on its home screen (HomeActivity); eidos
+        // on the game, as before
+        manifestPlaceholders = [eidosLauncher: (project.findProperty('eidos.appId') ?: "").endsWith('.w2')
+                                ? "org.projectholon.eidos.HomeActivity" : "org.projectholon.eidos.EidosActivity"]
         minSdkVersion 26
         targetSdkVersion 35
         // the game's version (project(eidos VERSION x.y.z) of the top-level
