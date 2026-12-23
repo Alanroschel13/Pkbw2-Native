@@ -453,10 +453,11 @@ static void bw2_log_regs(FILE *out)
             (unsigned)bw_io_read32(0x04000000u), (unsigned)bw_io_read32(0x04001000u),
             (unsigned)bw_io_read16(0x0400006Cu), (unsigned)bw_io_read16(0x0400106Cu),
             (unsigned)bw_io_read16(0x04000304u), (unsigned)bw_io_read32(0x04000240u));
-    fprintf(out, "regs: bgcnt %04x %04x %04x %04x bldcnt %04x bldy %04x unsupported %08x/%08x\n",
+    fprintf(out, "regs: bgcnt %04x %04x %04x %04x bldcnt %04x bldalpha %04x bldy %04x unsupported %08x/%08x\n",
             (unsigned)bw_io_read16(0x04000008u), (unsigned)bw_io_read16(0x0400000Au),
             (unsigned)bw_io_read16(0x0400000Cu), (unsigned)bw_io_read16(0x0400000Eu),
-            (unsigned)bw_io_read16(0x04000050u), (unsigned)bw_io_read16(0x04000054u),
+            (unsigned)bw_io_read16(0x04000050u), (unsigned)bw_io_read16(0x04000052u),
+            (unsigned)bw_io_read16(0x04000054u),
             (unsigned)g_unsupported[0], (unsigned)g_unsupported[1]);
     {
         const BwArm7TpState *tp = bw_arm7_tp_state();
@@ -970,6 +971,21 @@ int main(int argc, char **argv)
     int installed = argc < 2 || argv[1][0] == '-';
 #endif
 
+    {
+        /* The DS address space at its own addresses (docs/boot.md,
+         * "Identity mapping"), VRAM included, before anything maps memory:
+         * the game writes VRAM through the addresses it computes, and a copy
+         * of 48 bytes or less (GXi_DmaCopy32's CPU path) is a plain store
+         * there.  Without the window the banks lived elsewhere and such a
+         * store was lost: the field's message layer kept tile 0 from the
+         * screen a door captured, and the room behind the door stayed
+         * black. */
+        int status = 0;
+
+        if (bw_ds_identity_prepare(&status)) {
+            return status;
+        }
+    }
 #if defined(EIDOS_BW2_WINDOW)
     if (bw2_window_open() != 0) {
         return 2;
