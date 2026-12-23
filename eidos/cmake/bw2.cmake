@@ -626,9 +626,18 @@ if(EIDOS_BW2_OVERLAYS)
                 ${CMAKE_CURRENT_SOURCE_DIR}/install/fsutil.c
                 ${CMAKE_CURRENT_SOURCE_DIR}/install/blz.c
                 ${CMAKE_CURRENT_SOURCE_DIR}/install/sha1.c
-                ${CMAKE_CURRENT_SOURCE_DIR}/install/picker.c)
+                ${CMAKE_CURRENT_SOURCE_DIR}/install/picker.c
+                # the GPU presenter: the 3D drawn by the GPU at the window's
+                # size, as eidos draws Black's (engine/platform/plat_gl.h)
+                ${CMAKE_CURRENT_SOURCE_DIR}/engine/platform/plat_gl.c
+                ${CMAKE_CURRENT_SOURCE_DIR}/engine/platform/plat_g3d.c
+                ${CMAKE_CURRENT_SOURCE_DIR}/engine/platform/plat_gl3d.c
+                ${CMAKE_CURRENT_SOURCE_DIR}/engine/platform/plat_gl2d.c
+                ${CMAKE_CURRENT_SOURCE_DIR}/engine/platform/plat_gl_view.c
+                ${CMAKE_CURRENT_SOURCE_DIR}/engine/boot_bw2/bmap_off.c)
             target_include_directories(eidos_bw2_boot PRIVATE
-                ${CMAKE_CURRENT_SOURCE_DIR}/install ${CMAKE_CURRENT_SOURCE_DIR}/engine/boot_bw2)
+                ${CMAKE_CURRENT_SOURCE_DIR}/install ${CMAKE_CURRENT_SOURCE_DIR}/engine/boot_bw2
+                ${CMAKE_CURRENT_SOURCE_DIR}/engine/platform ${CMAKE_CURRENT_SOURCE_DIR}/engine/world)
             target_link_libraries(eidos_bw2_boot PRIVATE eidos_sdl3)
         endif()
         if(CMAKE_SYSTEM_NAME STREQUAL "WASI")

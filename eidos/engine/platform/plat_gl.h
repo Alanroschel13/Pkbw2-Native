@@ -106,6 +106,9 @@ unsigned eidos_gl_view_keep3d(EidosGl *gl, unsigned tex, int w, int h);
 unsigned eidos_gl_view_upload(EidosGl *gl, unsigned tex, const unsigned char *rgba, int w, int h,
                               int same_size);
 void eidos_gl_view_free(EidosGl *gl, unsigned tex);
+/* A texture's scaling: linear (smoothed) or nearest (each pixel sharp, the
+ * default). */
+void eidos_gl_view_filter(EidosGl *gl, unsigned tex, int linear);
 void eidos_gl_view_begin(EidosGl *gl, int win_w, int win_h, unsigned rgb);
 void eidos_gl_view_draw(EidosGl *gl, unsigned tex, int mode, int x, int y, int w, int h, int flip,
                         const int *clip);
