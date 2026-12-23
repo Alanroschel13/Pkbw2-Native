@@ -103,6 +103,43 @@ void bw_aligned_free(void *p)
 #define BW_BLOCK_ALIGN  ((u32)sizeof(void *) > 4u ? (u32)sizeof(void *) : 4u)
 #define BW_BLOCK_GUARD  64u
 
+#if defined(EIDOS_FAMILY_BW2)
+/*
+ * Black 2 counts on its heap giving a freed block back to the next request of
+ * the same size.  A map change (ov035's event_map_change.c) keeps the Field it
+ * started on: the field proc ends (Field_Free), the next zone's proc makes a
+ * Field again (Field_Create, the first block of a heap made afresh where the
+ * last one was), and the warp's arrival (ov036's entrance effect) reads the
+ * new map through the pointer it kept.  On the DS the new Field is where the
+ * old one was, so the kept pointer is right.  From malloc it lands wherever
+ * the host's heap has room, the kept pointer reads a freed block, and the
+ * game failed a few frames after the first door it left by: a heap id read
+ * out of the freed block (an allocation from a heap that is not there,
+ * OS_Terminate), an archive handle (GFL_ArcToolGetDataLength's assertion) or
+ * a pointer (a fault), each run differently.
+ *
+ * So the last block freed of each size is kept, and the next request of that
+ * size and alignment takes it back: the DS heap's answer for a free followed
+ * by the same request.  One block per slot; one freed of a different size in
+ * the same slot, or a larger one than BW_REUSE_MAX, goes back to malloc. */
+#define BW_REUSE_SLOTS 256u
+#define BW_REUSE_MAX   (256u * 1024u)
+
+typedef struct BwReuse {
+    void *block;
+    u32 size, align;
+} BwReuse;
+
+static BwReuse g_reuse[BW_REUSE_SLOTS];
+
+static BwReuse *bw_reuse_slot(u32 size, u32 align)
+{
+    return &g_reuse[(size * 2654435761u ^ align) % BW_REUSE_SLOTS];
+}
+
+static void bw_block_release(void *block);
+#endif
+
 void *bw_block_alloc(u32 size, u32 align)
 {
     unsigned char *base;
@@ -116,6 +153,17 @@ void *bw_block_alloc(u32 size, u32 align)
     if (align > 256u) {
         align = 256u;
     }
+#if defined(EIDOS_FAMILY_BW2)
+    {
+        BwReuse *r = bw_reuse_slot(size, align);
+
+        if (r->block != NULL && r->size == size && r->align == align) {
+            block = (unsigned char *)r->block;
+            r->block = NULL;
+            return block;
+        }
+    }
+#endif
 
     base = (unsigned char *)malloc((size_t)BW_BLOCK_GUARD + (size_t)align
                                    + (size_t)BW_BLOCK_HEADER + (size_t)size);
@@ -134,6 +182,10 @@ void *bw_block_alloc(u32 size, u32 align)
     /* the requested size, below the base pointer in the guard
      * (bw_block_size; Black 2's expanded heap reads it, sdk/bw2/expheap_host.c) */
     memcpy(block - sizeof(base) - sizeof(u32), &size, sizeof(u32));
+#if defined(EIDOS_FAMILY_BW2)
+    /* the alignment asked for, below the size (the reuse slot's key) */
+    memcpy(block - sizeof(base) - 2u * sizeof(u32), &align, sizeof(u32));
+#endif
     return block;
 }
 
@@ -154,6 +206,34 @@ void bw_block_set_size(void *block, u32 size)
 
 void bw_block_free(void *block)
 {
+#if defined(EIDOS_FAMILY_BW2)
+    u32 size, align;
+    BwReuse *r;
+
+    if (block == NULL) {
+        return;
+    }
+    size = bw_block_size(block);
+    memcpy(&align, (unsigned char *)block - sizeof(unsigned char *) - 2u * sizeof(u32), sizeof(u32));
+    if (size <= BW_REUSE_MAX) {
+        r = bw_reuse_slot(size, align);
+        if (r->block == block) {
+            return;                 /* freed twice: it is kept already */
+        }
+        if (r->block != NULL) {
+            bw_block_release(r->block);
+        }
+        r->block = block;
+        r->size = size;
+        r->align = align;
+        return;
+    }
+    bw_block_release(block);
+}
+
+static void bw_block_release(void *block)
+{
+#endif
     unsigned char *base;
 
     if (block == NULL) {
