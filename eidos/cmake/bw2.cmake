@@ -664,7 +664,8 @@ if(EIDOS_BW2_OVERLAYS)
                     ${CMAKE_CURRENT_SOURCE_DIR}/sdk/type_icons.c
                     ${CMAKE_CURRENT_SOURCE_DIR}/sdk/dex_data.c
                     ${CMAKE_CURRENT_SOURCE_DIR}/sdk/move_anims.c
-                    ${CMAKE_CURRENT_SOURCE_DIR}/engine/boot_bw2/ui_off.c)
+                    ${CMAKE_CURRENT_SOURCE_DIR}/engine/boot_bw2/ui_off.c
+                    ${CMAKE_CURRENT_SOURCE_DIR}/engine/boot_bw2/ui_bridge.c)
                 target_compile_definitions(eidos_bw2_boot PRIVATE EIDOS_BW2_UI)
             endif()
         endif()

@@ -52,6 +52,9 @@
 #include "picker.h"
 #include "pad.h"
 #include "plat_gl.h"
+#ifdef EIDOS_BW2_UI
+#include "ui.h"
+#endif
 
 #if !defined(EIDOS_BW2_BUILD)
 #define EIDOS_BW2_BUILD 0
@@ -184,6 +187,29 @@ static u8 g_behind[256 * 192 * 4];      /* the main screen with its 3D layer off
 /* the fingers down, in window coordinates */
 #define BW2_FINGERS 10
 static struct { SDL_FingerID id; float x, y; int down; } g_fingers[BW2_FINGERS];
+#ifdef EIDOS_BW2_UI
+/*
+ * The eidos interface (engine/ui) in the one-screen layout, as Black's eidos
+ * runs it (engine/boot/render.c, engine/platform/platform.c): each frame it
+ * is given the window, the pointer, the keys and the two DS screens; it
+ * answers with a view (the world, or the two screens) and a canvas drawn
+ * over everything, and the on-screen controller's controls when the player
+ * shows it.  A finger on a control holds its keys; any other is the
+ * interface's pointer.
+ */
+#define BW2_TC_MAX 16
+static int g_ui_on;                     /* this frame: the interface runs */
+static EidosUiView g_uiv;
+static const EidosUiCanvas *g_uic;
+static u32 g_uic_gen = 0xFFFFFFFFu;
+static Bw2Img g_img_ui;
+static EidosTouchControl g_tc[BW2_TC_MAX];  /* window pixels */
+static int g_tc_n;
+static int g_finger_ctl[BW2_FINGERS + 1];   /* the control a finger went down on, -1 none, -2 the pointer */
+static u32 g_touch_keys;
+static int g_stick_on, g_stick_dx, g_stick_dy;
+static EidosUiMouse g_uim;
+#endif
 
 /* Where the screens and the buttons go in a window of w x h. */
 static void bw2_layout(int w, int h)
@@ -682,6 +708,114 @@ static int bw2_window_open(void)
 
 static void bw2_debug_snapshot(const char *why);
 
+#ifdef EIDOS_BW2_UI
+/* The on-screen controller's control under a point (window pixels), -1 none. */
+static int bw2_tc_at(int x, int y)
+{
+    int i;
+
+    for (i = 0; i < g_tc_n; i++) {
+        if (x >= g_tc[i].x && y >= g_tc[i].y && x < g_tc[i].x + g_tc[i].w && y < g_tc[i].y + g_tc[i].h) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+/* A finger's keys on its control: the stick's direction, eight ways, from
+ * its middle (engine/platform/platform.c, touch_dpad_keys), or the button
+ * under the finger, which may slide from A onto B. */
+static u32 bw2_tc_keys(int c, int x, int y)
+{
+    if (g_tc[c].dpad) {
+        const int dx = x - (g_tc[c].x + g_tc[c].w / 2), dy = y - (g_tc[c].y + g_tc[c].h / 2);
+        const int dead = g_tc[c].w / 12, ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
+        u32 k = 0;
+
+        if (ax > dead && ax * 1000 > ay * 577) {
+            k |= dx < 0 ? BW_KEY_LEFT : BW_KEY_RIGHT;
+        }
+        if (ay > dead && ay * 1000 > ax * 577) {
+            k |= dy < 0 ? BW_KEY_UP : BW_KEY_DOWN;
+        }
+        g_stick_on = 1;
+        g_stick_dx = dx;
+        g_stick_dy = dy;
+        return k;
+    }
+    c = bw2_tc_at(x, y);
+    return c >= 0 && !g_tc[c].dpad ? g_tc[c].keys : 0;
+}
+
+/* The fingers and the mouse while the interface runs: on the controller's
+ * controls, its keys; the first other one is the interface's pointer.  In
+ * the two-screen view the pointer on the lower screen is the stylus. */
+static void bw2_ui_input(BwInputState *in)
+{
+    static int was_down;
+    u32 keys = 0;
+    int i, ptr = -1, px = 0, py = 0;
+
+    g_stick_on = 0;
+    for (i = 0; i <= BW2_FINGERS; i++) {
+        float fx, fy;
+        int down, x, y;
+
+        if (i < BW2_FINGERS) {
+            down = g_fingers[i].down;
+            fx = g_fingers[i].x;
+            fy = g_fingers[i].y;
+        } else {
+            down = (SDL_GetMouseState(&fx, &fy) & SDL_BUTTON_LMASK) != 0;
+        }
+        if (!down) {
+            g_finger_ctl[i] = -1;
+            continue;
+        }
+        x = (int)(fx * g_px_k);
+        y = (int)(fy * g_px_k);
+        if (g_finger_ctl[i] == -1) {
+            int c = bw2_tc_at(x, y);
+
+            g_finger_ctl[i] = c >= 0 ? c : -2;
+        }
+        if (g_finger_ctl[i] >= 0 && g_finger_ctl[i] < g_tc_n) {
+            keys |= bw2_tc_keys(g_finger_ctl[i], x, y);
+        } else if (ptr < 0) {
+            ptr = i;
+            px = x;
+            py = y;
+        }
+    }
+    g_touch_keys = keys;
+    in->buttons |= keys;
+    g_uim.pressed = ptr >= 0 && !was_down;
+    g_uim.released = ptr < 0 && was_down;
+    g_uim.down = ptr >= 0;
+    g_uim.right_pressed = 0;
+    g_uim.wheel = 0;
+    if (ptr >= 0) {
+        g_uim.x = px;
+        g_uim.y = py;
+        g_uim.touch = ptr < BW2_FINGERS;
+    } else if (g_uim.touch && !g_uim.released) {
+        /* a finger that lifted leaves no hover */
+        g_uim.x = g_uim.y = -1;
+    }
+    was_down = ptr >= 0;
+    if (ptr >= 0 && g_uiv.mode == EIDOS_VIEW_FALLBACK) {
+        float lx = (float)px / g_px_k, ly = (float)py / g_px_k;
+
+        if (lx >= g_side_low.x && lx < g_side_low.x + g_side_low.w && ly >= g_side_low.y
+            && ly < g_side_low.y + g_side_low.h) {
+            in->touch = 1;
+            in->touch_x = (int)((lx - g_side_low.x) * 256.0f / g_side_low.w);
+            in->touch_y = (int)((ly - g_side_low.y) * 192.0f / g_side_low.h);
+        }
+    }
+}
+#endif
+
 /* The host's buttons and stylus for the next frame. */
 static void bw2_window_input(void)
 {
@@ -725,6 +859,12 @@ static void bw2_window_input(void)
             in.buttons |= map[i].key;
         }
     }
+#ifdef EIDOS_BW2_UI
+    if (g_ui_on) {
+        bw2_ui_input(&in);
+        goto pointers_done;
+    }
+#endif
     /* the pointer and every finger: on the buttons, or the stylus on the
      * lower screen */
     for (i = 0; i <= BW2_FINGERS; i++) {
@@ -826,6 +966,9 @@ static void bw2_window_input(void)
             }
         }
     }
+#ifdef EIDOS_BW2_UI
+pointers_done:
+#endif
     if (g_stick.on && !stick_seen) {
         g_stick.on = 0;
     }
@@ -1280,7 +1423,11 @@ static void bw2_present_over(void)
         }
         bw2_img_draw(&p->img, &p->rect);
     }
-    if (g_one) {
+    if (g_one
+#ifdef EIDOS_BW2_UI
+        && !g_ui_on
+#endif
+    ) {
         bw2_present_panel();
         bw2_present_hud();
     }
@@ -1381,12 +1528,42 @@ static void bw2_window_present(void)
     bw2_img_set(&g_img_top, g_screens, 256, 192, 0);
     bw2_img_set(&g_img_low, g_screens + 256 * 192 * 4, 256, 192, 0);
     bw2_draw_begin();
+#ifdef EIDOS_BW2_UI
+    g_ui_on = g_one && g_layout == BW2_LAYOUT_ONE && getenv("EIDOS_BW2_NOUI") == NULL;
+    eidos_ui_set_enabled(g_ui_on);
+    if (g_ui_on) {
+        EidosUiFrame in;
+
+        memset(&in, 0, sizeof in);
+        in.win_w = g_px_w;
+        in.win_h = g_px_h;
+        in.mouse = g_uim;
+        in.buttons = g_lit & BW_KEY_GAME;
+        in.frame = bw_input_frame_number();
+        in.screen_rgba[0] = g_screens;
+        in.screen_rgba[1] = g_screens + 256 * 192 * 4;
+        in.touch_keys = g_touch_keys;
+        in.touch_stick = g_stick_on;
+        in.touch_stick_dx = g_stick_dx;
+        in.touch_stick_dy = g_stick_dy;
+        eidos_ui_frame(&in, &g_uiv, &g_uic);
+        g_tc_n = eidos_ui_touch_controls(g_tc, BW2_TC_MAX);
+    }
+#endif
 
     /* where the two screens go */
     rt = (SDL_FRect){ g_screen_rect.x, g_screen_rect.y, g_screen_rect.w, g_screen_rect.h / 2.0f };
     rb = (SDL_FRect){ g_screen_rect.x, g_screen_rect.y + g_screen_rect.h / 2.0f, g_screen_rect.w,
                       g_screen_rect.h / 2.0f };
     wide = g_one && g_layout == BW2_LAYOUT_ONE && f != NULL && main_top && layer3d;
+#ifdef EIDOS_BW2_UI
+    if (g_ui_on) {
+        /* the interface's view: the world (the 3D's screen, widened) or the
+         * two screens side by side */
+        wide = g_uiv.mode == EIDOS_VIEW_WORLD && f != NULL && layer3d
+            && (g_uiv.follow_3d || (g_uiv.world_screen == 0) == main_top);
+    }
+#endif
     g_side = g_one && !wide;
     if (g_one) {
         static int panel_env = -1;
@@ -1432,6 +1609,36 @@ static void bw2_window_present(void)
             bw2_img_draw(&g_img_low, &rb);
         }
     }
+#ifdef EIDOS_BW2_UI
+    if (g_ui_on && g_uiv.mode == EIDOS_VIEW_WORLD && !wide) {
+        /* a world screen with no 3D to widen: the screen alone, the DS's
+         * shape, in the middle */
+        SDL_FRect all = { 0.0f, 0.0f, (float)g_px_w / g_px_k, (float)g_px_h / g_px_k };
+
+        bw2_fill(0, 0, 0, 255, &all);
+        bw2_img_draw(g_uiv.world_screen == 0 ? &g_img_top : &g_img_low, &g_ds_rect);
+    }
+    if (g_ui_on && g_uic != NULL && g_uic->rgba != NULL) {
+        SDL_FRect all = { 0.0f, 0.0f, (float)g_px_w / g_px_k, (float)g_px_h / g_px_k };
+
+        if (g_uic->generation != g_uic_gen) {
+            bw2_img_set(&g_img_ui, g_uic->rgba, g_uic->w, g_uic->h, 0);
+            g_uic_gen = g_uic->generation;
+        }
+        bw2_img_draw(&g_img_ui, &all);
+    }
+    if (g_ui_on) {
+        int npads = g_npads, toggle = g_hud_on;
+
+        /* the interface has its own controller: the runner's buttons stay
+         * hidden, the LOG menu still opens over it */
+        g_npads = 0;
+        g_hud_on = 0;
+        bw2_present_over();
+        g_npads = npads;
+        g_hud_on = toggle;
+    } else
+#endif
     bw2_present_over();
     bw2_draw_end();
     bw2_pace();

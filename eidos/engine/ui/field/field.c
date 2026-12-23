@@ -20,7 +20,12 @@ int field_now(FieldNow *f)
     if (f->fm == NULL) {
         return 0;
     }
+#ifdef EIDOS_FAMILY_BW2
+    /* Black 2's Field: routineState 0xD0 (Black's 0xC0) */
+    f->main_state = rd32(f->fm, 0xD0);
+#else
     f->main_state = rd32(f->fm, 0xC0);
+#endif
     f->sub = rdp(f->fm, 0x24);
     if (f->sub == NULL) {
         return 0;
@@ -28,6 +33,24 @@ int field_now(FieldNow *f)
     f->mode = rd32(f->sub, 0);
     f->sstate = rd32(f->sub, 8);
     f->panel = rdp(f->sub, 0x20);
+#ifdef EIDOS_FAMILY_BW2
+    /* Black 2's lower screens (field/menu/menu_subscreen.h) are not Black's:
+     * the C-Gear or none (0), the field menu (1), the blank stand-bys (3,
+     * 5) and the C-Gear's welcome (8) are the field's plain screen here
+     * (Black's mode 5), the save's report keeps its 7; the panels' own
+     * records (the C-Gear's) are Black's layout, so none is read yet */
+    switch (f->mode) {
+    case 0: case 1: case 3: case 5: case 8:
+        f->mode = 5;
+        break;
+    case 7:
+        break;
+    default:
+        f->mode = 100 + f->mode;
+        break;
+    }
+    f->panel = NULL;
+#endif
     return 1;
 }
 
@@ -38,7 +61,11 @@ int eidos_ui_field_zone(void)
 {
     FieldNow f;
 
+#ifdef EIDOS_FAMILY_BW2
+    return field_now(&f) ? (int)rd16(f.fm, 0xE0) : -1;     /* Black 2's Field.zoneId */
+#else
     return field_now(&f) ? (int)rd16(f.fm, 0xD8) : -1;
+#endif
 }
 
 /*
@@ -194,7 +221,11 @@ static int banner_shown(const FieldNow *f)
         return 0;
     }
     pn = (const u8 *)FIELDMAP_GetPlaceName(f->fm);
+#ifdef EIDOS_FAMILY_BW2
+    return pn != NULL && rd8(pn, 0x48) != 0;    /* Black 2's PlaceName.state */
+#else
     return pn != NULL && rd32(pn, 0x3C) != 0;
+#endif
 }
 
 static int field_match(void)
@@ -685,7 +716,7 @@ void field_run(EidosUiCtx *c, EidosUiView *view, const EidosUiFrame *in)
     }
 
     /* The place and the time, from the game. */
-    zone = rd16(f.fm, 0xD8);
+    zone = (u16)eidos_ui_field_zone();
     place[0] = '\0';
     if (ZONEDATA_GetPlaceNameId != NULL) {
         msg_text(0x59, ZONEDATA_GetPlaceNameId(zone), place, (int)sizeof(place));
