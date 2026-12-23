@@ -639,6 +639,34 @@ if(EIDOS_BW2_OVERLAYS)
                 ${CMAKE_CURRENT_SOURCE_DIR}/install ${CMAKE_CURRENT_SOURCE_DIR}/engine/boot_bw2
                 ${CMAKE_CURRENT_SOURCE_DIR}/engine/platform ${CMAKE_CURRENT_SOURCE_DIR}/engine/world)
             target_link_libraries(eidos_bw2_boot PRIVATE eidos_sdl3)
+            # the eidos interface (engine/ui): the one-screen layout's scenes
+            option(EIDOS_BW2_UI "Black 2: the eidos interface (engine/ui)" OFF)
+            if(EIDOS_BW2_UI)
+                include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/ui_sources.cmake)
+                file(GLOB _bw2_ui_top ${CMAKE_CURRENT_SOURCE_DIR}/engine/ui/*.c)
+                target_sources(eidos_bw2_boot PRIVATE ${_bw2_ui_top}
+                    ${EIDOS_CORE_UI_SOURCES} ${EIDOS_TITLE_UI_SOURCES} ${EIDOS_BATTLE_UI_SOURCES}
+                    ${EIDOS_PARTY_UI_SOURCES} ${EIDOS_MENU_SOURCES} ${EIDOS_FIELD_UI_SOURCES})
+                target_include_directories(eidos_bw2_boot PRIVATE
+                    ${CMAKE_CURRENT_SOURCE_DIR}/engine/ui ${CMAKE_CURRENT_SOURCE_DIR}/engine/avatar)
+                # what the interface reads besides the game: the settings, the
+                # player's look, the weather, the rigs, the keyboard, the
+                # game's tables
+                target_sources(eidos_bw2_boot PRIVATE
+                    ${CMAKE_CURRENT_SOURCE_DIR}/engine/platform/settings.c
+                    ${CMAKE_CURRENT_SOURCE_DIR}/engine/platform/port_keyboard.c
+                    ${CMAKE_CURRENT_SOURCE_DIR}/engine/avatar/avatar.c
+                    ${CMAKE_CURRENT_SOURCE_DIR}/engine/avatar/avatar_color.c
+                    ${CMAKE_CURRENT_SOURCE_DIR}/engine/avatar/avatar_mask.c
+                    ${CMAKE_CURRENT_SOURCE_DIR}/engine/world/bweather.c
+                    ${CMAKE_CURRENT_SOURCE_DIR}/engine/g2d/rig.c
+                    ${CMAKE_CURRENT_SOURCE_DIR}/sdk/bw_limits.c
+                    ${CMAKE_CURRENT_SOURCE_DIR}/sdk/type_icons.c
+                    ${CMAKE_CURRENT_SOURCE_DIR}/sdk/dex_data.c
+                    ${CMAKE_CURRENT_SOURCE_DIR}/sdk/move_anims.c
+                    ${CMAKE_CURRENT_SOURCE_DIR}/engine/boot_bw2/ui_off.c)
+                target_compile_definitions(eidos_bw2_boot PRIVATE EIDOS_BW2_UI)
+            endif()
         endif()
         if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
             # the module the host program runs (host/, android/build.py): the
