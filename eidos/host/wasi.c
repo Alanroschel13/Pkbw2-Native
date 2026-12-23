@@ -563,10 +563,17 @@ u32 w2c_wasi__snapshot__preview1_random_get(struct w2c_wasi__snapshot__preview1 
 
 void w2c_wasi__snapshot__preview1_proc_exit(struct w2c_wasi__snapshot__preview1 *w, u32 code)
 {
-    fflush(stdout);
-    fflush(stderr);
-    /* The module may exit from any fiber: leave the program here. */
+    fflush(NULL);
+    /* The module may exit from any fiber: leave the program here.  On a
+     * phone the sound and the activity's threads still hold SDL's mutexes,
+     * and exit()'s destructors destroy them under those threads (FORTIFY:
+     * "pthread_mutex_lock called on a destroyed mutex", the app closing with
+     * a crash): every file is flushed above, so leave without them. */
+#if defined(__ANDROID__)
+    _exit((int)code);
+#else
     exit((int)code);
+#endif
     (void)w;
 }
 

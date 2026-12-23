@@ -116,7 +116,10 @@ static SDL_FRect g_screen_rect;
  * player asks for it (the button at the top right), where the stylus
  * touches it.  A portrait window keeps the two screens above each other.
  */
-static int g_one_wanted = 1;            /* the player's choice (the LOG menu) */
+/* the player's choice (the home screen's Telas card: EIDOS_BW2_LAYOUT, and
+ * the LOG menu): the screens above each other, side by side, or one */
+enum { BW2_LAYOUT_STACK, BW2_LAYOUT_SIDE, BW2_LAYOUT_ONE, BW2_LAYOUTS };
+static int g_layout = -1;
 static int g_one;                       /* the layout in force this frame */
 static int g_panel;                     /* the lower screen shown as a panel */
 static int g_wide_px = 256;             /* the widened view's width in DS pixels */
@@ -126,7 +129,7 @@ static SDL_FRect g_side_top, g_side_low;
 static SDL_Texture *g_tex3d, *g_tex2d, *g_texlow, *g_tex_toggle;
 static u32 g_tex3d_n;
 static u8 g_f1[256 * 192 * 4];          /* the 3D frame at DS size */
-static u8 g_with[256 * 192 * 4], g_sent[256 * 192 * 4], g_over[256 * 192 * 4];
+static u8 g_sent[256 * 192 * 4], g_over[256 * 192 * 4];
 static u8 g_sentinel[256 * 192 * 4];    /* a 3D layer of one colour no art uses */
 /* the fingers down, in window coordinates */
 #define BW2_FINGERS 10
@@ -173,7 +176,14 @@ static void bw2_layout(int w, int h)
     g_screen_rect.h = sh;
     g_screen_rect.x = ((float)w - sw) / 2.0f;
     g_screen_rect.y = full > 0 ? 0.0f : ((float)h - sh) / 2.0f;
-    g_one = g_one_wanted && w > h;
+    if (g_layout < 0) {
+        const char *e = getenv("EIDOS_BW2_LAYOUT");
+
+        g_layout = e == NULL ? BW2_LAYOUT_STACK
+                 : strcmp(e, "side") == 0 ? BW2_LAYOUT_SIDE
+                 : strcmp(e, "one") == 0 ? BW2_LAYOUT_ONE : BW2_LAYOUT_STACK;
+    }
+    g_one = g_layout != BW2_LAYOUT_STACK && w > h;
     if (g_one) {
         float s = (float)h / 192.0f, ww, size;
         int wide = (int)((float)w / s);
@@ -486,9 +496,9 @@ static void bw2_window_input(void)
                        (unsigned long long)eidos_frame_count(&g_loop));
                 break;
             case 2:
-                g_one_wanted = !g_one_wanted;
+                g_layout = (g_layout + 1) % BW2_LAYOUTS;
                 g_panel = 0;
-                printf("--- menu: %s\n", g_one_wanted ? "tela unica" : "duas telas");
+                printf("--- menu: telas %d\n", g_layout);
                 break;
             case 3:
                 g_menu = 0;
@@ -548,12 +558,12 @@ static int bw2_is_sentinel(const u8 *p)
 
 /*
  * The world of the one-screen layout.  The main engine's screen is composed
- * twice at DS size before its master brightness: over the 3D frame, and over
- * a 3D layer of one colour.  Where the second shows that colour, nothing of
- * the 2D covers the 3D, and the window shows the widened 3D there; elsewhere
- * it shows the first (a 2D pixel blended over the 3D keeps its blend).  The
- * 3D is drawn over the whole world rectangle, the 2D in the DS's rectangle
- * at its middle, then the master brightness over both.  A scene whose main
+ * a second time at DS size, over a 3D layer of one colour.  Where that shows
+ * the colour, nothing of the 2D covers the 3D, and the window shows the
+ * widened 3D there; elsewhere it shows the upper screen as composed (a 2D
+ * pixel blended over the 3D keeps its blend).  The 3D is drawn over the
+ * whole world rectangle with the master brightness over it, then the 2D in
+ * the DS's rectangle at its middle.  A scene whose main
  * screen has no 3D layer, or whose 3D is on the lower screen, is the upper
  * screen at the DS's shape in the middle.
  */
@@ -569,32 +579,20 @@ static void bw2_present_one(const u8 *f1, const u8 *f, u32 n)
     if (scale3d == 0u) {
         const char *e = getenv("EIDOS_BW2_3D_SCALE");
 
-        scale3d = e != NULL ? (u32)atoi(e) : 2u;
+        scale3d = e != NULL ? (u32)atoi(e) : 1u;
         scale3d = scale3d < 1u ? 1u : scale3d > 4u ? 4u : scale3d;
         g_panel = getenv("EIDOS_BW2_PANEL") != NULL;
     }
-    {
-        /* a phone that cannot keep 50 frames a second at this 3D size gets
-         * the next smaller one (never a larger one again) */
-        static u64 t0;
-        static u32 frames;
-        u64 now = SDL_GetTicks();
-
-        if (t0 == 0u) {
-            t0 = now;
-        }
-        if (++frames == 180u) {
-            if (now - t0 > 180u * 20u && scale3d > 1u && getenv("EIDOS_BW2_3D_SCALE") == NULL) {
-                scale3d--;
-                printf("tela unica: 3D em %ux (%llu ms em 180 quadros)\n", scale3d, (unsigned long long)(now - t0));
-            }
-            frames = 0;
-            t0 = now;
-        }
+    if (g_layout == BW2_LAYOUT_SIDE) {
+        wide = 0;
+        g3d_hw_set_scale(1u);
+        g3d_hw_set_view_scale(4096, 4096);
+    } else {
+        /* the next frame's 3D: wider by the window's shape (and finer with
+         * EIDOS_BW2_3D_SCALE) */
+        g3d_hw_set_scale(scale3d);
+        g3d_hw_set_view_scale((s32)(4096u * 256u / (u32)g_wide_px), 4096);
     }
-    /* the next frame's 3D: drawn finer, and wider by the window's shape */
-    g3d_hw_set_scale(scale3d);
-    g3d_hw_set_view_scale((s32)(4096u * 256u / (u32)g_wide_px), 4096);
     g_side = !wide;
     if (!wide) {
         SDL_RenderTexture(g_renderer, g_texture, &(SDL_FRect){ 0.0f, 0.0f, 256.0f, 192.0f }, &g_side_top);
@@ -609,12 +607,13 @@ static void bw2_present_one(const u8 *f1, const u8 *f, u32 n)
             g_sentinel[i * 4 + 3] = 255;
         }
     }
-    if (g2d_hw_main_graphics_dsmem(f1, g_with) != 0 || g2d_hw_main_graphics_dsmem(g_sentinel, g_sent) != 0) {
+    (void)f1;
+    if (g2d_hw_main_graphics_dsmem(g_sentinel, g_sent) != 0) {
         SDL_RenderTexture(g_renderer, g_texture, &(SDL_FRect){ 0.0f, 0.0f, 256.0f, 192.0f }, &g_ds_rect);
         return;
     }
     for (i = 0; i < 256 * 192; i++) {
-        memcpy(g_over + i * 4, g_with + i * 4, 3);
+        memcpy(g_over + i * 4, g_screens + i * 4, 3);   /* the upper screen as composed */
         g_over[i * 4 + 3] = bw2_is_sentinel(g_sent + i * 4) ? 0 : 255;
     }
     if (g_tex3d != NULL && g_tex3d_n != n) {
@@ -622,13 +621,10 @@ static void bw2_present_one(const u8 *f1, const u8 *f, u32 n)
         g_tex3d = NULL;
     }
     g_tex3d_n = n;
-    if (bw2_tex(&g_tex3d, 256 * (int)n, 192 * (int)n, SDL_SCALEMODE_LINEAR, SDL_BLENDMODE_NONE) != NULL) {
+    /* nearest, as the 2D: the DS's pixels sharp, not smeared */
+    if (bw2_tex(&g_tex3d, 256 * (int)n, 192 * (int)n, SDL_SCALEMODE_NEAREST, SDL_BLENDMODE_NONE) != NULL) {
         SDL_UpdateTexture(g_tex3d, NULL, f, 256 * (int)n * 4);
         SDL_RenderTexture(g_renderer, g_tex3d, NULL, &g_world_rect);
-    }
-    if (bw2_tex(&g_tex2d, 256, 192, SDL_SCALEMODE_NEAREST, SDL_BLENDMODE_BLEND) != NULL) {
-        SDL_UpdateTexture(g_tex2d, NULL, g_over, 256 * 4);
-        SDL_RenderTexture(g_renderer, g_tex2d, NULL, &g_ds_rect);
     }
     /* MASTER_BRIGHT: mode 1 toward white, 2 toward black, by 0..16 */
     if ((bright >> 14) == 1u || (bright >> 14) == 2u) {
@@ -640,6 +636,11 @@ static void bw2_present_one(const u8 *f1, const u8 *f, u32 n)
         SDL_SetRenderDrawColor(g_renderer, c, c, c, (u8)(k * 255u / 16u));
         SDL_RenderFillRect(g_renderer, &g_world_rect);
         SDL_SetRenderDrawBlendMode(g_renderer, SDL_BLENDMODE_NONE);
+    }
+    /* the 2D, already through the master brightness */
+    if (bw2_tex(&g_tex2d, 256, 192, SDL_SCALEMODE_NEAREST, SDL_BLENDMODE_BLEND) != NULL) {
+        SDL_UpdateTexture(g_tex2d, NULL, g_over, 256 * 4);
+        SDL_RenderTexture(g_renderer, g_tex2d, NULL, &g_ds_rect);
     }
 }
 
@@ -749,7 +750,7 @@ static void bw2_window_present(void)
         const char *items[BW2_MENU_ITEMS] = {
             "SALVAR LOG E TELA", NULL, NULL, "FECHAR",
         };
-        int state = g_menu_sel | (g_rec << 4) | (g_one_wanted << 5);
+        int state = g_menu_sel | (g_rec << 4) | (g_layout << 5);
         SDL_FRect lower = { g_screen_rect.x, g_screen_rect.y + g_screen_rect.h / 2.0f,
                             g_screen_rect.w, g_screen_rect.h / 2.0f };
 
@@ -758,7 +759,8 @@ static void bw2_window_present(void)
         }
 
         items[1] = g_rec ? "GRAVAR: LIGADO" : "GRAVAR: DESLIGADO";
-        items[2] = g_one_wanted ? "TELA: UNICA" : "TELA: DUAS";
+        items[2] = g_layout == BW2_LAYOUT_ONE ? "TELAS: UNICA"
+                 : g_layout == BW2_LAYOUT_SIDE ? "TELAS: LADO A LADO" : "TELAS: EMPILHADAS";
         if (g_menu_tex == NULL) {
             g_menu_tex = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_RGBA32,
                                            SDL_TEXTUREACCESS_STREAMING, 256, 192);
