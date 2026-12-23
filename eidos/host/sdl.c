@@ -544,6 +544,38 @@ u32 w2c_env_SDL_SetTextureScaleMode(struct w2c_env *e, u32 t, u32 mode)
     return SDL_SetTextureScaleMode((SDL_Texture *)handle_ptr(t), (SDL_ScaleMode)mode);
 }
 
+u32 w2c_env_SDL_SetTextureBlendMode(struct w2c_env *e, u32 t, u32 mode)
+{
+    (void)e;
+    return SDL_SetTextureBlendMode((SDL_Texture *)handle_ptr(t), (SDL_BlendMode)mode);
+}
+
+u32 w2c_env_SDL_SetTextureAlphaMod(struct w2c_env *e, u32 t, u32 a)
+{
+    (void)e;
+    return SDL_SetTextureAlphaMod((SDL_Texture *)handle_ptr(t), (Uint8)a);
+}
+
+u32 w2c_env_SDL_SetRenderDrawBlendMode(struct w2c_env *e, u32 r, u32 mode)
+{
+    (void)e;
+    return SDL_SetRenderDrawBlendMode((SDL_Renderer *)handle_ptr(r), (SDL_BlendMode)mode);
+}
+
+u32 w2c_env_SDL_RenderFillRect(struct w2c_env *e, u32 r, u32 rect)
+{
+    (void)e;
+    return SDL_RenderFillRect((SDL_Renderer *)handle_ptr(r), (const SDL_FRect *)M(rect));
+}
+
+/* The window as drawn so far (a test run's picture of the layout), a
+ * surface handle for SDL_SaveBMP. */
+u32 w2c_env_SDL_RenderReadPixels(struct w2c_env *e, u32 r, u32 rect)
+{
+    (void)e;
+    return handle_of(SDL_RenderReadPixels((SDL_Renderer *)handle_ptr(r), (const SDL_Rect *)M(rect)));
+}
+
 /* ------------------------------------------------------------------ */
 /* OpenGL context                                                      */
 /* ------------------------------------------------------------------ */
