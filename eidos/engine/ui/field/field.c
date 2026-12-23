@@ -35,12 +35,14 @@ int field_now(FieldNow *f)
     f->panel = rdp(f->sub, 0x20);
 #ifdef EIDOS_FAMILY_BW2
     /* Black 2's lower screens (field/menu/menu_subscreen.h) are not Black's:
-     * the C-Gear or none (0), the field menu (1), the blank stand-bys (3,
-     * 5) and the C-Gear's welcome (8) are the field's plain screen here
-     * (Black's mode 5), the save's report keeps its 7; the panels' own
-     * records (the C-Gear's) are Black's layout, so none is read yet */
+     * the C-Gear or none (0), the blank stand-bys (3, 5) and the C-Gear's
+     * welcome (8) are the field's plain screen here (Black's mode 5), the
+     * save's report keeps its 7; the rest (the field menu, 1, among them)
+     * are the game's own lower screen as a sheet over the world
+     * (engine/ui/field/lower.c).  The panels' own records are not Black's,
+     * so none is read yet */
     switch (f->mode) {
-    case 0: case 1: case 3: case 5: case 8:
+    case 0: case 3: case 5: case 8:
         f->mode = 5;
         break;
     case 7:

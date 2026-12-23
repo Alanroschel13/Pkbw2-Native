@@ -222,20 +222,6 @@ u32 BLOCK20_SAVEDATA_TestBit(const u8 *bits, int n)
     }
 }
 
-u32 POKE_TOOL_GetPartyValue(struct PokemonParam *pp, u32 paramId, u32 arg)
-{
-    static int said;
-
-    ui_off_once("POKE_TOOL_GetPartyValue", &said);
-    (void)pp;
-    (void)paramId;
-    {
-        u32 r_;
-
-        memset(&r_, 0, sizeof r_);
-        return r_;
-    }
-}
 
 void GFL_HEAP_CreateChildHeap(u32 parent, u32 heapId, u32 size)
 {

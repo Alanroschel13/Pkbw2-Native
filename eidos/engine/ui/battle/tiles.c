@@ -162,7 +162,7 @@ void bt_note_click(const Bt *b, int entry)
  * (BtlvInput.lastChoice, +0x242, per party slot), or -1 for other screens. */
 static int rest_cursor(const Bt *b)
 {
-    const u8 *lc = b->in + 0x242 + (rd32(b->in, 0x27C) % 3u) * 8;
+    const u8 *lc = b->in + BT_IN_LASTCUR + (rd32(b->in, BT_IN_MONIDX) % 3u) * 8;
 
     switch (b->screen) {
     case 1:
@@ -237,7 +237,7 @@ void bt_set_input_cursor(const Bt *b, int to)
     v = (v & ~(15u << 5)) | ((u32)(to & 15) << 5);
     memcpy(b->in + 0x68, &v, 4);
     {
-        u8 *vis = rdp(b->in, 0x274);
+        u8 *vis = rdp(b->in, BT_IN_KEYFLAG);
 
         if (vis != NULL) {
             *vis = 1;

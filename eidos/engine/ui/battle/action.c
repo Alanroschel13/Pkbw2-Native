@@ -132,7 +132,7 @@ static void action_run(EidosUiCtx *c, EidosUiView *view, const EidosUiFrame *in)
     snprintf(run_label, sizeof(run_label), "%s", can_back ? ui_tr("BACK") : ui_tr("RUN"));
     names[3] = run_label;
     for (i = 0; i < 4; i++) {
-        en[i] = b.in[0x25A + i] != 0;
+        en[i] = b.in[BT_IN_BUTTONS + i] != 0;
     }
 
     /* hit regions first so the hover is known when drawing */

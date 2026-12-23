@@ -16,7 +16,7 @@ static int g_lv_phase;
 /* Follow the scene unit's step; returns the phase to draw. */
 int bt_levelup_phase(const Bt *b)
 {
-    const u8 *scu = b->core != NULL ? rdp(b->core, 0x17C) : NULL;
+    const u8 *scu = b->core != NULL ? rdp(b->core, BT_CORE_SCU) : NULL;
     u32 proc;
 
     if (scu == NULL) {
@@ -42,7 +42,7 @@ int bt_levelup_phase(const Bt *b)
 void bt_levelup_draw(EidosUiCtx *c, const Bt *b, int phase)
 {
     static const char *const names[6] = { "HP", "Attack", "Defense", "Sp. Atk", "Sp. Def", "Speed" };
-    const u8 *scu = rdp(b->core, 0x17C);
+    const u8 *scu = rdp(b->core, BT_CORE_SCU);
     const u8 *poke = scu != NULL ? rdp(scu, 0x16C) : NULL;
     int px = c->canvas->w - 176, py = c->canvas->h - 107, pw = 170;
     int themed = ui_theme_active_has_frame(), light = 0, font = themed ? UI_FONT_LARGE : UI_FONT_SMALL;
@@ -153,7 +153,7 @@ u32 g_bt_msg_frame;                 /* the last frame with text          */
  * from the background it was copied from, its letters in colour 1 and
  * their shadow in 2 (GF_FONT_SetTextColor(1, 2, 0)).
  *
- * BtlvScu (BtlvCore.sceneUnit +0x17C): namePlates[2] +0x090, 0x24 each:
+ * BtlvScu (BtlvCore.sceneUnit +BT_CORE_SCU): namePlates[2] +0x090, 0x24 each:
  * bmp +0x04 (18 x 4 tiles, 144 x 32), templatePixels +0x10, isShown bit 0
  * of +0x22.  Plate 0 is the player's side, 1 the opponent's.
  */
@@ -169,7 +169,7 @@ static struct {
 
 void bt_draw_name_plates(EidosUiCtx *c, const Bt *b, const UiBattleLayout *l)
 {
-    const u8 *scu = b->core != NULL ? rdp(b->core, 0x17C) : NULL;
+    const u8 *scu = b->core != NULL ? rdp(b->core, BT_CORE_SCU) : NULL;
     const UiThemeOps *theme = ui_theme_active();
     int i, w = c->canvas->w, h = c->canvas->h;
     u32 now = bw_input_frame_number();

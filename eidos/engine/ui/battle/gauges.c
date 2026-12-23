@@ -47,7 +47,7 @@ static int gauge_read_ex(const Bt *b, int vp, GaugeView *g, int any)
     if (!gptr_ok(work) || vp < 2 || vp > 7) {
         return -1;
     }
-    slot = work + 0x40 + (u32)gauge_index(b, vp) * 0x80u;
+    slot = work + 0x40 + (u32)gauge_index(b, vp) * BT_GAUGE_STRIDE;
     fl = rd32(slot, GAUGE_SLOT_FLAGS);
     shown = (fl & GF_OCCUPIED) != 0 && (fl & GF_VISIBLE) != 0 && (fl & GF_HIDDEN) == 0;
     if ((fl & GF_OCCUPIED) == 0 || (!shown && !any)) {
@@ -213,7 +213,7 @@ int bt_balls_now(const Bt *b, int side, int kinds[6], u32 *t)
     static u32 first[2], last_call;
     static int seen[2], kept[2][6];
     u32 since = 0, now = bw_input_frame_number();
-    u8 *scu = b->core != NULL ? rdp(b->core, 0x17C) : NULL;
+    u8 *scu = b->core != NULL ? rdp(b->core, BT_CORE_SCU) : NULL;
     int i;
 
     if (b->core != core || now - last_call > 120u) {

@@ -77,3 +77,40 @@ void GF_STANDARD_GetCachedTime(u32 *time)
 {
     RTC_GetCachedTime(time);
 }
+
+/* ---- the battle ---------------------------------------------------------
+ * The battle runs in overlay 167 (BattleMain) with its view's effects in
+ * 168 (BattleViewEffect).  Their records are Black's: the effect work's
+ * gauges at 0x1A4, the setup (style 0x1BC, main module 0x1E4), the main
+ * module's view core at 0x04, the upper screen's message window and texts.
+ * engine/ui/battle/ says where Black 2's differ. */
+extern int bw_overlay_is_loaded(u32 id);
+extern void *BattleViewEffect_GetWork(void);
+extern u8 GetPlayerClientID(void *mainModule);
+extern u32 ov167_GetOpponentClientID(void *mainModule, u8 clientId, u8 other);
+extern u32 PokemonParty_GetParam(void *pokemon, u32 param, void *buf);
+
+void *bw2_battle_effect(void)
+{
+    if (!bw_overlay_is_loaded(167) || !bw_overlay_is_loaded(168)) {
+        return NULL;
+    }
+    return BattleViewEffect_GetWork();
+}
+
+u32 ov093_BTL_MAIN_GetOwnClientId(void *mainModule)
+{
+    return GetPlayerClientID(mainModule);
+}
+
+u32 ov093_BTL_MAIN_GetOpponentClient(void *mainModule, u32 clientId, u32 other)
+{
+    return ov167_GetOpponentClientID(mainModule, (u8)clientId, (u8)other);
+}
+
+/* the party's values by Black's field numbers, which Black 2 keeps
+ * (constants/pokemon.h: species 0x05, form 0x6F, nickname 0x73) */
+u32 POKE_TOOL_GetPartyValue(void *pokemon, u32 param, u32 arg)
+{
+    return PokemonParty_GetParam(pokemon, param, (void *)(uintptr_t)arg);
+}
