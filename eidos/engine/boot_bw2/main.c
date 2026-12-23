@@ -796,8 +796,20 @@ static void bw2_window_present(void)
         }
     }
     SDL_RenderPresent(g_renderer);
-    /* about 60 frames a second */
+    /* about 60 frames a second (EIDOS_BW2_FAST=1: as fast as it goes, for
+     * a long run with no one at the keys) */
     now = SDL_GetTicks();
+    {
+        static int fast = -1;
+
+        if (fast < 0) {
+            fast = getenv("EIDOS_BW2_FAST") != NULL;
+        }
+        if (fast) {
+            g_next_ms = now;
+            return;
+        }
+    }
     if (g_next_ms > now) {
         SDL_Delay((u32)(g_next_ms - now));
     }
