@@ -11,6 +11,8 @@
  * calls, and does what Black's did with Black 2's game.  Where a layout
  * differs, the interface's file says so under EIDOS_FAMILY_BW2.
  */
+#include <stdio.h>
+#include <stdlib.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
@@ -168,4 +170,36 @@ void STRBUF_ToChars(void *strbuf, u16 *out, u32 max)
 u8 APP_TASKMENU_GetCursorPos(const void *menu)
 {
     return AppTaskMenu_GetCursorPosition((void *)menu);
+}
+
+/* ---- a test's view of where the player is -----------------------------
+ * EIDOS_BW2_POSLOG=N: every N frames the zone (Field 0xE0) and the
+ * player's grid cell on stderr, for scripted runs that walk somewhere. */
+
+extern void *Field_GetPlayer(void *field);
+extern void FieldPlayer_GetGPosition(void *player, s16 *x, s16 *y, s16 *z);
+
+void bw2_ui_poslog(u32 frame)
+{
+    static int every = -1;
+    void *field, *player;
+    s16 x = 0, y = 0, z = 0;
+
+    if (every < 0) {
+        const char *e = getenv("EIDOS_BW2_POSLOG");
+
+        every = e != NULL ? atoi(e) : 0;
+    }
+    if (every <= 0 || frame % (u32)every != 0u || g_GameSystem == NULL) {
+        return;
+    }
+    field = br_rdp(g_GameSystem, 0x20);
+    player = field != NULL ? Field_GetPlayer(field) : NULL;
+    if (player == NULL) {
+        fprintf(stderr, "eidos: pos %u: no field\n", frame);
+        return;
+    }
+    FieldPlayer_GetGPosition(player, &x, &y, &z);
+    fprintf(stderr, "eidos: pos %u: zone %u x %d y %d z %d\n", frame,
+            (unsigned)(br_rd32(field, 0xE0) & 0xFFFFu), x, y, z);
 }

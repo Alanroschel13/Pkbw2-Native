@@ -53,6 +53,9 @@
 #include "pad.h"
 #include "plat_gl.h"
 #ifdef EIDOS_BW2_UI
+void bw2_ui_poslog(u32 frame);
+#endif
+#ifdef EIDOS_BW2_UI
 #include "ui.h"
 #endif
 
@@ -1583,6 +1586,7 @@ static void bw2_window_present(void)
                 }
             }
         }
+        bw2_ui_poslog(in.frame);
         eidos_ui_frame(&in, &g_uiv, &g_uic);
         g_tc_n = eidos_ui_touch_controls(g_tc, BW2_TC_MAX);
     }
