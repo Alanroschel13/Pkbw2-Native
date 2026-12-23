@@ -17,17 +17,19 @@ int field_now(FieldNow *f)
         return 0;
     }
     f->fm = rdp(f->gs, 0x20);
-    if (f->fm == NULL) {
+    if (f->fm == NULL || !bw_ds_game_ptr(f->fm)) {
         return 0;
     }
 #ifdef EIDOS_FAMILY_BW2
-    /* Black 2's Field: routineState 0xD0 (Black's 0xC0) */
+    /* Black 2's Field: routineState 0xD0 (Black's 0xC0); 2 once
+     * Field_RequestClose asked it to go, its records then freed one by
+     * one (a door, or a script opening another screen: the starter's box) */
     f->main_state = rd32(f->fm, 0xD0);
 #else
     f->main_state = rd32(f->fm, 0xC0);
 #endif
     f->sub = rdp(f->fm, 0x24);
-    if (f->sub == NULL) {
+    if (f->sub == NULL || !bw_ds_game_ptr(f->sub)) {
         return 0;
     }
     f->mode = rd32(f->sub, 0);
@@ -247,6 +249,11 @@ static int field_match(void)
         u8 *list, *win;
 
         field_logf_scene("field");
+#ifdef EIDOS_FAMILY_BW2
+        if (f.main_state == 2u) {
+            return 1;           /* closing: its windows are being freed     */
+        }
+#endif
         /* the game's text at the game's own size (not while the C-Gear's
          * start-up shows on the bar: the bar keeps its size until it goes) */
         if (!field_intro_showing() && (ui_textbox_field_active(f.fm) || field_choices_now(&f, &list, &win)

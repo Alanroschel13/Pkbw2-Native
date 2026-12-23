@@ -535,6 +535,16 @@ static void starter_run(EidosUiCtx *c, EidosUiView *view, const EidosUiFrame *in
         g_last_sub = -1;
         return;
     }
+#ifdef EIDOS_FAMILY_BW2
+    /* Black 2's sequences before the main one load and fade in: their 2D
+     * is a black plane in the middle of the wide world, so the world shows
+     * alone */
+    if (outer >= 0 && outer < PS_SEQ_MAIN) {
+        view->hide_2d = 1;
+        g_last_sub = -1;
+        return;
+    }
+#endif
     /* the case (2 to 7, 12, 13) and the close-up (8 to 11); before, the
      * game's own pictures */
     if (outer != PS_SEQ_MAIN || sub < 2 || sub > 13) {

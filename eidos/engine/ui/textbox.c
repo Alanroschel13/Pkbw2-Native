@@ -586,6 +586,14 @@ typedef struct FieldWin {
     const u8 *talkwin;      /* its TalkMsgWin (the tail's target), or NULL */
 } FieldWin;
 
+/* A pointer the field's records hold: in the game's RAM.  While the field
+ * is taken down for another screen its records are freed and may hold
+ * anything. */
+static int tb_ptr_ok(const void *p)
+{
+    return bw_ds_game_ptr(p) != 0;
+}
+
 static int field_wins(void *fm, FieldWin *out, int max, u32 *hide, const void *skip)
 {
     u8 *bg, *talk;
@@ -593,12 +601,16 @@ static int field_wins(void *fm, FieldWin *out, int max, u32 *hide, const void *s
     u32 frame, sysf;
 
     *hide = 0;
-    if (fm == NULL || ov021_FIELDMAP_GetMsgBg == NULL || (bg = (u8 *)ov021_FIELDMAP_GetMsgBg(fm)) == NULL) {
-        return 0;
+    if (fm == NULL || ov021_FIELDMAP_GetMsgBg == NULL || (bg = (u8 *)ov021_FIELDMAP_GetMsgBg(fm)) == NULL
+        || !tb_ptr_ok(bg)) {
+        return 0;               /* none, or the field going away          */
     }
     frame = rd16(bg, 0x002);
     sysf = rd16(bg, 0x004);
     talk = rdp(bg, 0x15C);
+    if (talk != NULL && !tb_ptr_ok(talk)) {
+        talk = NULL;
+    }
     if (talk != NULL) {
         int any_talk = 0;
 
@@ -607,6 +619,9 @@ static int field_wins(void *fm, FieldWin *out, int max, u32 *hide, const void *s
             u16 st = rd16(w, 0);
             const u8 *bw = rdp(w, 0x0C);
 
+            if (bw != NULL && !tb_ptr_ok(bw)) {
+                continue;
+            }
             if (st != 0 && st != 6) {
                 any_talk = 1;
                 if (bw != NULL && bw[2] < 4) {
@@ -634,7 +649,7 @@ static int field_wins(void *fm, FieldWin *out, int max, u32 *hide, const void *s
             const u8 *bw = (const u8 *)wins[i];
             int dup = 0;
 
-            if (bw == skip || (rd16(bw, 0) & 0x7FFFu) != 0x7FB2u) {
+            if (bw == skip || !tb_ptr_ok(bw) || (rd16(bw, 0) & 0x7FFFu) != 0x7FB2u) {
                 continue;               /* the list's own, or not live      */
             }
             for (j = 0; j < n; j++) {
