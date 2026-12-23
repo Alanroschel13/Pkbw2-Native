@@ -45,6 +45,21 @@ extern const u32 ui_recipes_multiplayer_count;
 extern const EidosUiRecipe *const ui_recipes_keyboard[];
 extern const u32 ui_recipes_keyboard_count;
 
+#ifdef EIDOS_FAMILY_BW2
+/* Black 2: the groups that read its own structs and overlays.  The others
+ * know a screen by Black's overlay numbers, which name other programs in
+ * Black 2: they stay out (the game's own screen shows) until ported. */
+const EidosUiRecipeGroup eidos_ui_groups[] = {
+    { ui_recipes_keyboard, &ui_recipes_keyboard_count },
+    { ui_recipes_settings, &ui_recipes_settings_count },
+    { ui_recipes_battle, &ui_recipes_battle_count },
+    { ui_recipes_party, &ui_recipes_party_count },
+    { ui_recipes_starter, &ui_recipes_starter_count },
+    { ui_recipes_field, &ui_recipes_field_count },
+    { ui_recipes_boot, &ui_recipes_boot_count },
+    { ui_recipes_lower, &ui_recipes_lower_count },
+};
+#else
 const EidosUiRecipeGroup eidos_ui_groups[] = {
     /* the port's own keyboard: over the settings and the Multiplayer
      * screens that opened it */
@@ -71,5 +86,6 @@ const EidosUiRecipeGroup eidos_ui_groups[] = {
     { ui_recipes_boot, &ui_recipes_boot_count },
     { ui_recipes_lower, &ui_recipes_lower_count },   /* last: anything else */
 };
+#endif
 
 const u32 eidos_ui_group_count = sizeof(eidos_ui_groups) / sizeof(eidos_ui_groups[0]);

@@ -211,6 +211,52 @@ static void forget_banks(void)
     g_nbank = 0;
 }
 
+#ifdef EIDOS_FAMILY_BW2
+/* The interface names Black's banks of a/0/0/2; Black 2 numbers them its
+ * own way (pokebw2 generated/text_banks.txt).  A bank with no certain
+ * match reads as empty, never as another bank's text. */
+static int bw2_member(int arc, int member)
+{
+    static const short map[][2] = {
+        { 7, 10 },      /* beacon detail                 */
+        { 8, 11 },      /* game beacon                   */
+        { 17, 1 },      /* battle bag                    */
+        { 18, 2 },      /* battle party list             */
+        { 21, 24 },     /* C-Gear help                   */
+        { 24, 27 },     /* natures                       */
+        { 32, 34 },     /* hall of fame                  */
+        { 34, 38 },     /* field menu                    */
+        { 53, 63 },     /* item descriptions             */
+        { 54, 64 },     /* item names                    */
+        { 70, 90 },     /* species names                 */
+        { 80, 100 },    /* mystery gift                  */
+        { 89, 109 },    /* place names                   */
+        { 157, 178 },   /* party list                    */
+        { 158, 179 },   /* summary                       */
+        { 170, 361 },   /* ribbon names                  */
+        { 182, 374 },   /* ability names                 */
+        { 183, 375 },   /* ability descriptions          */
+        { 190, 382 },   /* trainer names                 */
+        { 191, 383 },   /* trainer class names           */
+        { 202, 402 },   /* move descriptions             */
+        { 203, 403 },   /* move names                    */
+        { 231, 438 },   /* country names                 */
+        { 276, 478 },   /* pokedex list                  */
+    };
+    size_t i;
+
+    if (arc != 2) {
+        return member;
+    }
+    for (i = 0; i < sizeof map / sizeof map[0]; i++) {
+        if (map[i][0] == member) {
+            return map[i][1];
+        }
+    }
+    return -1;
+}
+#endif
+
 static Bank *bank_get(int arc, int member)
 {
     static u32 gen;
@@ -220,6 +266,11 @@ static Bank *bank_get(int arc, int member)
     long n;
     int i;
 
+#ifdef EIDOS_FAMILY_BW2
+    if ((member = bw2_member(arc, member)) < 0) {
+        return NULL;
+    }
+#endif
     if (gen != eidos_ui_data_generation()) {
         gen = eidos_ui_data_generation();       /* another game's data: its own text */
         forget_banks();
