@@ -55,6 +55,10 @@
 #include "port.h"
 #include "bw2/dsprot_bw2.h"
 
+/* game_off.c: the storage a caller without a DS binding writes. */
+extern u32 DSProt_NopIndex;
+extern void *DSProt_Callbacks[2];
+
 /* DS Protect's slots and handles are 32-bit words: the Black 2 port is
  * built for wasm32 (docs/port-bw2.md), and a wider pointer would not fit. */
 typedef char bw2_dsprot_needs_32bit_pointers[sizeof(void *) == 4 ? 1 : -1];
@@ -716,6 +720,19 @@ void *bw2_dsprot_run(unsigned ov, const char *name, Bw2DsprotCallback callback,
      * after it, for a caller that reads them again. */
     if (ov == 337u) {
         slot = (u32 *)bw_ds_ptr(EIDOS_BW2_DSPROT_CALLBACKS);
+        /* A caller whose unit names no DS binding for the two (ov035's
+         * event_map_change.c, when the player enters a house) writes them
+         * in game_off.c's storage instead: they go to the DS slots, with
+         * the index, where overlay 337's code reads them.  The storage is
+         * cleared after the run, so a later caller that writes the DS
+         * slots is not overridden. */
+        if (DSProt_Callbacks[0] != NULL || DSProt_Callbacks[1] != NULL) {
+            slot[-1] = DSProt_NopIndex;
+            slot[0] = (u32)(uintptr_t)DSProt_Callbacks[0];
+            slot[1] = (u32)(uintptr_t)DSProt_Callbacks[1];
+            DSProt_Callbacks[0] = NULL;
+            DSProt_Callbacks[1] = NULL;
+        }
         for (i = 0; i < 2; i++) {
             Bw2DsprotCallback f = (Bw2DsprotCallback)(uintptr_t)slot[i];
             saved[i] = slot[i];
