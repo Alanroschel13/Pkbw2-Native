@@ -148,7 +148,11 @@ static void strbuf_text(void *sb, char *out, int cap)
 #else
 #define PW_MSGBANK      0x234u
 #endif
+#ifdef EIDOS_FAMILY_BW2
+#define MSG_YES         41              /* AspertiaCity_Text_Yes, then NO    */
+#else
 #define MSG_YES         22              /* YES, then NO                      */
+#endif
 
 extern void *MSGDATA_AllocString(void *bank, u32 index) PS_WEAK;
 extern void  STRBUF_Delete(void *strbuf) PS_WEAK;
@@ -366,11 +370,20 @@ static void caption_line(void *w, int ball, char *out, int cap)
     void *sb;
 
     out[0] = '\0';
-    if (&bw_dsref_ov223_d_021BC730 == NULL || bw_dsref_ov223_d_021BC730 == NULL || MSGDATA_AllocString == NULL
+#ifdef EIDOS_FAMILY_BW2
+    /* Black 2's sPokemonSelectTypeMessages, a static: the lines of the
+     * Aspertia City bank for grass, fire and water */
+    static const u32 bw2_captions[3] = { 37, 36, 35 };
+    const u32 *captions = bw2_captions;
+#else
+    const u32 *captions = &bw_dsref_ov223_d_021BC730 != NULL ? (const u32 *)bw_dsref_ov223_d_021BC730 : NULL;
+#endif
+
+    if (captions == NULL || ball < 0 || ball > 2 || MSGDATA_AllocString == NULL
         || STRBUF_Delete == NULL || STRBUF_ToChars == NULL || rdp(w, PW_MSGBANK) == NULL) {
         return;
     }
-    sb = MSGDATA_AllocString(rdp(w, PW_MSGBANK), ((const u32 *)bw_dsref_ov223_d_021BC730)[ball]);
+    sb = MSGDATA_AllocString(rdp(w, PW_MSGBANK), captions[ball]);
     if (sb == NULL) {
         return;
     }
