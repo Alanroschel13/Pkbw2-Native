@@ -307,6 +307,10 @@ static void bw2_finger(const SDL_TouchFingerEvent *f, int w, int h, int down)
  * screen has more pixels than coordinates) */
 static float g_px_k = 1.0f;
 static int g_px_w, g_px_h;
+/* the LOG menu's capture, taken as the window shows it at the frame's end
+ * ("" none); and which renderer draws, for the log */
+static char g_shot_path[1200];
+static char g_gfx_line[96];
 
 static void bw2_px_rect(const SDL_FRect *r, int *x, int *y, int *w, int *h)
 {
@@ -447,9 +451,58 @@ static void bw2_draw_shot(void)
     free(px);
 }
 
+/* The window as shown, at half its size (a phone's window is large), as a
+ * BMP for the LOG menu's capture. */
+static void bw2_draw_debug_shot(void)
+{
+    SDL_Surface *sf = NULL;
+    u8 *px = NULL, *half = NULL;
+    int w = 0, h = 0, x, y;
+
+    if (g_shot_path[0] == '\0') {
+        return;
+    }
+    if (g_gl != NULL) {
+        w = g_px_w;
+        h = g_px_h;
+        px = (u8 *)malloc((size_t)w * (size_t)h * 4u);
+        if (px == NULL || eidos_gl_view_read(g_gl, px) != 0) {
+            free(px);
+            px = NULL;
+        }
+    } else {
+        /* SDL's renderer: the window at its own size */
+        sf = SDL_RenderReadPixels(g_renderer, NULL);
+    }
+    if (px != NULL && w >= 2 && h >= 2) {
+        int hw = w / 2, hh = h / 2;
+
+        half = (u8 *)malloc((size_t)hw * (size_t)hh * 4u);
+        for (y = 0; half != NULL && y < hh; y++) {
+            for (x = 0; x < hw; x++) {
+                memcpy(half + ((size_t)y * hw + x) * 4, px + ((size_t)y * 2 * w + (size_t)x * 2) * 4, 4);
+                half[((size_t)y * hw + x) * 4 + 3] = 255;
+            }
+        }
+        sf = half != NULL ? SDL_CreateSurfaceFrom(hw, hh, SDL_PIXELFORMAT_RGBA32, half, hw * 4) : NULL;
+    }
+    if (sf != NULL && SDL_SaveBMP(sf, g_shot_path)) {
+        printf("captura: %s\n", g_shot_path);
+    } else {
+        printf("captura falhou: %s\n", SDL_GetError());
+    }
+    if (sf != NULL) {
+        SDL_DestroySurface(sf);
+    }
+    free(half);
+    free(px);
+    g_shot_path[0] = '\0';
+}
+
 static void bw2_draw_end(void)
 {
     bw2_draw_shot();
+    bw2_draw_debug_shot();
     if (g_gl != NULL) {
         eidos_gl_view_end(g_gl);
     } else {
@@ -495,7 +548,8 @@ static int bw2_window_open(void)
         eidos_gl_set_vsync(g_gl, getenv("EIDOS_BW2_FAST") == NULL);
         /* the GPU draws the 3D from the frame's snapshot */
         g3d_hw_snapshot_enable(has3d);
-        printf("eidos_bw2_boot: OpenGL, 3D %s\n", has3d ? "na GPU" : "na CPU (a GPU nao montou o 3D)");
+        snprintf(g_gfx_line, sizeof g_gfx_line, "graficos: OpenGL, 3D %s",
+                 has3d ? "na GPU" : "na CPU (a GPU nao montou o 3D)");
     } else {
         g_window = SDL_CreateWindow("eidos - " BW2_TITLE, ww, wh, SDL_WINDOW_RESIZABLE);
         g_renderer = g_window != NULL ? SDL_CreateRenderer(g_window, NULL) : NULL;
@@ -503,9 +557,10 @@ static int bw2_window_open(void)
             fprintf(stderr, "eidos_bw2_boot: no window: %s\n", SDL_GetError());
             return -1;
         }
-        printf("eidos_bw2_boot: SDL renderer, 3D na CPU\n");
+        snprintf(g_gfx_line, sizeof g_gfx_line, "graficos: renderer do SDL, 3D na CPU");
     }
     g_pads[0].drawn_gen = g_pads[1].drawn_gen = -1;
+    printf("%s\n", g_gfx_line);
     return 0;
 }
 
@@ -1205,29 +1260,20 @@ static void bw2_debug_open(void)
     }
     printf("eidos " BW2_TITLE " (" EIDOS_BW2_GAMECODE ", build " BW2_STR(EIDOS_BW2_BUILD)
            "): log de depuracao em %s\n", g_debug_dir);
+    printf("%s\n", g_gfx_line);
 }
 
 static void bw2_debug_snapshot(const char *why)
 {
     static int n;
-    char path[1200];
-    SDL_Surface *shot;
-
     printf("--- %s: frame %llu\n", why, (unsigned long long)eidos_frame_count(&g_loop));
     bw2_log_regs(stdout);
     if (g_debug_dir[0] == '\0') {
         return;
     }
-    snprintf(path, sizeof path, "%s/shot-%03d.bmp", g_debug_dir, ++n);
-    shot = SDL_CreateSurfaceFrom(256, 384, SDL_PIXELFORMAT_RGBA32, g_screens, 256 * 4);
-    if (shot != NULL && SDL_SaveBMP(shot, path)) {
-        printf("captura: %s\n", path);
-    } else {
-        printf("captura falhou: %s\n", SDL_GetError());
-    }
-    if (shot != NULL) {
-        SDL_DestroySurface(shot);
-    }
+    /* the window as the player sees it, at the end of the next frame
+     * drawn (bw2_draw_debug_shot) */
+    snprintf(g_shot_path, sizeof g_shot_path, "%s/shot-%03d.bmp", g_debug_dir, ++n);
 }
 
 /* Once a second: the frame count and the speed under the buttons; every 5
