@@ -165,3 +165,21 @@ renderer do SDL e ao 3D da CPU.
 - As 4 funções do cenário de batalha refeito do Black (`bmap_leaf_*`, `bmap_mount_hidden`) respondem
   "nenhum" em `engine/boot_bw2/bmap_off.c`.
 - Teste local com GPU simulada (Mesa llvmpipe): `SDL_VIDEO_DRIVER=offscreen` com `libegl1` e `libegl-mesa0`.
+
+## Controles da tela única (controle escondido)
+
+Na tela única, o controle completo fica escondido, como no eidos original do Black. No lugar dele aparecem:
+
+- **Direcional flutuante:** aparece onde o dedo toca na metade esquerda e tem 8 direções. Se o dedo passa do anel, o anel acompanha.
+- **A e B:** no canto de baixo à direita.
+- **L, Y ITEM, SELECT, START, X MENU e R:** numa barra no topo. Se sobra espaço dos lados da imagem 4:3 do DS, ficam em colunas nessas faixas, fora das caixas de texto do jogo.
+- **CONTROLE, TELA 2 e ☰:** embaixo à esquerda.
+  - CONTROLE traz o controle completo (pad.h) de volta e esconde de novo.
+  - TELA 2 abre o painel da tela de baixo.
+  - ☰ é o menu LOG.
+
+Onde está no código:
+- Desenho em `bw2_hud_draw` (pad.c), com alpha próprio sobre fundo transparente.
+- Posições em `bw2_layout`, tabela `g_hud`.
+- Toque em `bw2_window_input`.
+- `EIDOS_BW2_PADS=1` começa com o controle completo.

@@ -325,6 +325,10 @@ static void text(const PadGeom *g, u8 *rgba, float cx, float cy, const char *s, 
 
 #define K ((float)BW2_PAD_K)
 
+/* 1 while bw2_hud_draw draws: a colour goes over the picture's own alpha
+ * (straight), the picture see-through where nothing is drawn */
+static int g_over_alpha;
+
 static void blend(const PadGeom *g, u8 *rgba, int x, int y, const u8 c[3], float a)
 {
     if (x >= 0 && x < g->w && y >= 0 && y < g->h && a > 0.0f) {
@@ -333,6 +337,15 @@ static void blend(const PadGeom *g, u8 *rgba, int x, int y, const u8 c[3], float
 
         if (a > 1.0f) {
             a = 1.0f;
+        }
+        if (g_over_alpha) {
+            float pa = (float)p[3] / 255.0f, oa = a + pa * (1.0f - a);
+
+            for (k = 0; k < 3; k++) {
+                p[k] = (u8)(((float)c[k] * a + (float)p[k] * pa * (1.0f - a)) / oa + 0.5f);
+            }
+            p[3] = (u8)(oa * 255.0f + 0.5f);
+            return;
         }
         for (k = 0; k < 3; k++) {
             p[k] = (u8)((float)p[k] + ((float)c[k] - (float)p[k]) * a + 0.5f);
@@ -479,6 +492,52 @@ void bw2_pad_draw(int part, u8 *rgba, int h, u32 pressed, const char *left, cons
             text(&d, rgba, (float)d.w / 2.0f, ((float)g.bot_y - 8.0f) * K, right, BW2_PAD_K, DIM);
         }
     }
+}
+
+void bw2_hud_draw(u8 *rgba, int w, int h, const char *label, int shape, int on)
+{
+    static const u8 WHITE[3] = { 255, 255, 255 }, INK[3] = { 0xF4, 0xF5, 0xF8 };
+    static const u8 DARK[3] = { 0x10, 0x12, 0x16 };
+    PadGeom g;
+    float cx = (float)w / 2.0f, cy = (float)h / 2.0f, hh = (float)h / 2.0f - 2.0f;
+    float hw = (float)w / 2.0f - 2.0f;
+
+    memset(&g, 0, sizeof g);
+    g.w = w;
+    g.h = h;
+    memset(rgba, 0, (size_t)w * (size_t)h * 4u);
+    g_over_alpha = 1;
+    if (shape == BW2_HUD_RING) {
+        /* the stick's base: a dark see-through disc with a light ring */
+        pill(&g, rgba, cx, cy, hh, hh, 0.0f, DARK, 0.28f);
+        pill(&g, rgba, cx, cy, hh, hh, hh * 0.06f > 2.0f ? hh * 0.06f : 2.0f, WHITE, 0.55f);
+    } else if (shape == BW2_HUD_KNOB) {
+        pill(&g, rgba, cx, cy, hh, hh, 0.0f, WHITE, 0.55f);
+        pill(&g, rgba, cx, cy, hh * 0.92f, hh * 0.92f, 0.0f, INK, 0.35f);
+    } else {
+        int n = label != NULL ? (int)strlen(label) : 0;
+        int scale;
+
+        if (shape == BW2_HUD_DISC) {
+            hw = hh;
+        }
+        bubble(&g, rgba, cx, cy, hw, hh, on);
+        if (label != NULL && strcmp(label, "=") == 0) {
+            /* the menu bubble: three white bars */
+            int i;
+
+            for (i = -1; i <= 1; i++) {
+                pill(&g, rgba, cx, cy + (float)i * hh * 0.32f, hh * 0.48f, hh * 0.07f, 0.0f, WHITE, 0.95f);
+            }
+        } else if (n > 0) {
+            scale = (int)(hh * (n == 1 ? 1.0f : 0.75f) / 7.0f);
+            if (scale > (int)(hw * 1.6f / (float)(n * 6))) {
+                scale = (int)(hw * 1.6f / (float)(n * 6));
+            }
+            text(&g, rgba, cx, cy, label, scale < 1 ? 1 : scale, INK);
+        }
+    }
+    g_over_alpha = 0;
 }
 
 #undef K
