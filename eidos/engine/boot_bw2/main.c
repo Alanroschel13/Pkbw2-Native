@@ -50,6 +50,7 @@
 #include "install.h"
 #include "picker.h"
 #include "pad.h"
+#include "plat_gl.h"
 
 #if !defined(EIDOS_BW2_BUILD)
 #define EIDOS_BW2_BUILD 0
@@ -75,7 +76,17 @@ static u8 g_bottom[256 * 192 * 4];
 static u64 g_limit = 0;
 static SDL_Window *g_window;
 static SDL_Renderer *g_renderer;
-static SDL_Texture *g_texture;
+/* the GPU presenter (engine/platform/plat_gl.h) when the window has OpenGL:
+ * then every picture below is a GL texture and the 3D is drawn by the GPU
+ * at the window's size; NULL: SDL's renderer draws, the 3D the CPU's */
+static EidosGl *g_gl;
+/* A picture the window shows: an SDL texture or a GL one. */
+typedef struct Bw2Img {
+    SDL_Texture *t;
+    unsigned gl;
+    int w, h, linear;
+} Bw2Img;
+static Bw2Img g_img_top, g_img_low;     /* the two screens as composed */
 static u8 g_screens[256 * 384 * 4];
 static u64 g_next_ms;
 /* a phone's window: the buttons (pad.h), one picture under the screens in
@@ -84,7 +95,7 @@ static u64 g_next_ms;
 typedef struct Bw2PadPic {
     int part, h;                        /* pad.h's part, its height (0: none) */
     SDL_FRect rect;                     /* where it shows */
-    SDL_Texture *tex;
+    Bw2Img img;
     u32 drawn;                          /* the buttons lit in the picture */
     int drawn_h, drawn_gen, drawn_one;
     u8 px[BW2_PAD_PX];
@@ -96,7 +107,7 @@ static u32 g_lit;                       /* the buttons held this frame */
  * takes the state every second (and a screenshot every 10). */
 static int g_menu, g_menu_sel, g_rec;
 static int g_menu_release;      /* closed: the game waits for every release */
-static SDL_Texture *g_menu_tex;
+static Bw2Img g_menu_img;
 static u8 g_menu_px[256 * 192 * 4];
 static int g_menu_drawn = -1;
 #define BW2_MENU_ITEMS 4
@@ -126,11 +137,14 @@ static int g_wide_px = 256;             /* the widened view's width in DS pixels
 static SDL_FRect g_world_rect, g_ds_rect, g_panel_rect, g_toggle_rect;
 static int g_side;                      /* this frame: the two screens side by side */
 static SDL_FRect g_side_top, g_side_low;
-static SDL_Texture *g_tex3d, *g_tex2d, *g_texlow, *g_tex_toggle;
-static u32 g_tex3d_n;
+static Bw2Img g_img3d, g_img2d, g_img_toggle, g_img_behind;
+static unsigned g_gl3d;                 /* the GPU's 3D frame, kept as a texture */
 static u8 g_f1[256 * 192 * 4];          /* the 3D frame at DS size */
 static u8 g_sent[256 * 192 * 4], g_over[256 * 192 * 4];
 static u8 g_sentinel[256 * 192 * 4];    /* a 3D layer of one colour no art uses */
+static u8 g_white[256 * 192 * 4];       /* the GPU's 3D stand-in: opaque white */
+static u8 g_zero[256 * 192 * 4];        /* the main screen over a black 3D layer */
+static u8 g_behind[256 * 192 * 4];      /* the main screen with its 3D layer off */
 /* the fingers down, in window coordinates */
 #define BW2_FINGERS 10
 static struct { SDL_FingerID id; float x, y; int down; } g_fingers[BW2_FINGERS];
@@ -285,8 +299,168 @@ static void bw2_finger(const SDL_TouchFingerEvent *f, int w, int h, int down)
     g_fingers[i].down = down;
 }
 
+/* ------------------------------------------------------------------ */
+/* The window's pictures, through the GPU presenter or SDL's renderer   */
+/* ------------------------------------------------------------------ */
+
+/* window coordinates to the GL framebuffer's pixels (a high-density
+ * screen has more pixels than coordinates) */
+static float g_px_k = 1.0f;
+static int g_px_w, g_px_h;
+
+static void bw2_px_rect(const SDL_FRect *r, int *x, int *y, int *w, int *h)
+{
+    int x0 = (int)(r->x * g_px_k + 0.5f), y0 = (int)(r->y * g_px_k + 0.5f);
+    int x1 = (int)((r->x + r->w) * g_px_k + 0.5f), y1 = (int)((r->y + r->h) * g_px_k + 0.5f);
+
+    *x = x0;
+    *y = y0;
+    *w = x1 - x0;
+    *h = y1 - y0;
+}
+
+/* Fill a picture with w x h straight RGBA pixels (linear: smoothed when
+ * scaled, as the buttons drawn larger than shown; else the DS's pixels
+ * sharp). */
+static void bw2_img_set(Bw2Img *im, const u8 *rgba, int w, int h, int linear)
+{
+    if (rgba == NULL || w <= 0 || h <= 0) {
+        return;
+    }
+    if (g_gl != NULL) {
+        int same = im->gl != 0 && im->w == w && im->h == h;
+
+        im->gl = eidos_gl_view_upload(g_gl, im->gl, rgba, w, h, same);
+        if (!same || im->linear != linear) {
+            eidos_gl_view_filter(g_gl, im->gl, linear);
+        }
+    } else {
+        if (im->t != NULL && (im->w != w || im->h != h)) {
+            SDL_DestroyTexture(im->t);
+            im->t = NULL;
+        }
+        if (im->t == NULL) {
+            im->t = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, w, h);
+            if (im->t != NULL) {
+                SDL_SetTextureBlendMode(im->t, SDL_BLENDMODE_BLEND);
+            }
+        }
+        if (im->t != NULL) {
+            SDL_SetTextureScaleMode(im->t, linear ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
+            SDL_UpdateTexture(im->t, NULL, rgba, w * 4);
+        }
+    }
+    im->w = w;
+    im->h = h;
+    im->linear = linear;
+}
+
+/* Draw a picture over `dst`, blended by its alpha. */
+static void bw2_img_draw(const Bw2Img *im, const SDL_FRect *dst)
+{
+    if (g_gl != NULL) {
+        int x, y, w, h;
+
+        if (im->gl != 0) {
+            bw2_px_rect(dst, &x, &y, &w, &h);
+            eidos_gl_view_draw(g_gl, im->gl, 2, x, y, w, h, 0, NULL);
+        }
+    } else if (im->t != NULL) {
+        SDL_RenderTexture(g_renderer, im->t, NULL, dst);
+    }
+}
+
+/* A rectangle of one colour, blended by `a`. */
+static void bw2_fill(u8 r, u8 g, u8 b, u8 a, const SDL_FRect *dst)
+{
+    if (g_gl != NULL) {
+        /* a one-pixel picture of each colour of the frame */
+        static Bw2Img fills[4];
+        static u32 colour[4];
+        static int next;
+        u32 c = ((u32)r << 24) | ((u32)g << 16) | ((u32)b << 8) | a;
+        int i;
+
+        for (i = 0; i < 4 && !(fills[i].gl != 0 && colour[i] == c); i++) {
+        }
+        if (i == 4) {
+            u8 px[4] = { r, g, b, a };
+
+            i = next;
+            next = (next + 1) % 4;
+            bw2_img_set(&fills[i], px, 1, 1, 0);
+            colour[i] = c;
+        }
+        bw2_img_draw(&fills[i], dst);
+        return;
+    }
+    SDL_SetRenderDrawBlendMode(g_renderer, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(g_renderer, r, g, b, a);
+    SDL_RenderFillRect(g_renderer, dst);
+    SDL_SetRenderDrawBlendMode(g_renderer, SDL_BLENDMODE_NONE);
+}
+
+static void bw2_draw_begin(void)
+{
+    if (g_gl != NULL) {
+        int w = 1, h = 1;
+
+        SDL_GetWindowSize(g_window, &w, &h);
+        if (!SDL_GetWindowSizeInPixels(g_window, &g_px_w, &g_px_h) || g_px_w <= 0 || g_px_h <= 0) {
+            g_px_w = w;
+            g_px_h = h;
+        }
+        g_px_k = w > 0 ? (float)g_px_w / (float)w : 1.0f;
+        eidos_gl_view_begin(g_gl, g_px_w, g_px_h, 0x000000u);
+        return;
+    }
+    SDL_SetRenderDrawColor(g_renderer, 0, 0, 0, 255);
+    SDL_RenderClear(g_renderer);
+}
+
+/* EIDOS_BW2_WINSHOT=<file> with EIDOS_BW2_SHOT_EVERY=<n>: the window as
+ * shown, every n frames, as <file>.<frame>.bmp */
+static void bw2_draw_shot(void)
+{
+    const char *ws = getenv("EIDOS_BW2_WINSHOT"), *ev = getenv("EIDOS_BW2_SHOT_EVERY");
+    u64 fr = eidos_frame_count(&g_loop);
+    SDL_Surface *sf = NULL;
+    u8 *px = NULL;
+    char path[1100];
+
+    if (ws == NULL || ev == NULL || atol(ev) <= 0 || fr % (u64)atol(ev) != 0u) {
+        return;
+    }
+    if (g_gl != NULL) {
+        px = (u8 *)malloc((size_t)g_px_w * (size_t)g_px_h * 4u);
+        if (px != NULL && eidos_gl_view_read(g_gl, px) == 0) {
+            sf = SDL_CreateSurfaceFrom(g_px_w, g_px_h, SDL_PIXELFORMAT_RGBA32, px, g_px_w * 4);
+        }
+    } else {
+        sf = SDL_RenderReadPixels(g_renderer, NULL);
+    }
+    snprintf(path, sizeof path, "%s.%06llu.bmp", ws, (unsigned long long)fr);
+    if (sf != NULL) {
+        SDL_SaveBMP(sf, path);
+        SDL_DestroySurface(sf);
+    }
+    free(px);
+}
+
+static void bw2_draw_end(void)
+{
+    bw2_draw_shot();
+    if (g_gl != NULL) {
+        eidos_gl_view_end(g_gl);
+    } else {
+        SDL_RenderPresent(g_renderer);
+    }
+}
+
 static int bw2_window_open(void)
 {
+    int ww = 512, wh = 768;
+
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) {
         fprintf(stderr, "eidos_bw2_boot: SDL_Init: %s\n", SDL_GetError());
         return -1;
@@ -296,39 +470,42 @@ static int bw2_window_open(void)
     {
         /* EIDOS_BW2_WIN=<w>x<h>: the window's size (a run with no one at
          * the keys, in a phone's shape) */
-        int ww = 512, wh = 768;
         const char *e = getenv("EIDOS_BW2_WIN");
 
         if (e != NULL && sscanf(e, "%dx%d", &ww, &wh) != 2) {
             ww = 512;
             wh = 768;
         }
-        g_window = SDL_CreateWindow("eidos - " BW2_TITLE, ww, wh, SDL_WINDOW_RESIZABLE);
     }
-    g_renderer = g_window != NULL ? SDL_CreateRenderer(g_window, NULL) : NULL;
-    g_texture = g_renderer != NULL ? SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_RGBA32,
-                                                       SDL_TEXTUREACCESS_STREAMING, 256, 384)
-                                   : NULL;
-    {
-        int i;
-
-        for (i = 0; i < 2 && g_renderer != NULL; i++) {
-            /* as wide as the full picture: a side one uses its left part */
-            g_pads[i].tex = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_RGBA32,
-                                              SDL_TEXTUREACCESS_STREAMING, BW2_PAD_W * BW2_PAD_K,
-                                              BW2_PAD_MAX_H * BW2_PAD_K);
-            if (g_pads[i].tex != NULL) {
-                /* drawn at BW2_PAD_K times its size: smooth when scaled */
-                SDL_SetTextureScaleMode(g_pads[i].tex, SDL_SCALEMODE_LINEAR);
-            }
-            g_pads[i].drawn_gen = -1;
+    /* OpenGL first (the GPU presenter, as Black's eidos draws), SDL's
+     * renderer when it cannot be had (EIDOS_BW2_NOGL=1: SDL's always) */
+    if (getenv("EIDOS_BW2_NOGL") == NULL) {
+        g_window = SDL_CreateWindow("eidos - " BW2_TITLE, ww, wh, SDL_WINDOW_RESIZABLE | SDL_WINDOW_OPENGL);
+        g_gl = g_window != NULL ? eidos_gl_create(g_window) : NULL;
+        if (g_gl == NULL && g_window != NULL) {
+            SDL_DestroyWindow(g_window);
+            g_window = NULL;
         }
     }
-    if (g_texture == NULL || g_pads[0].tex == NULL || g_pads[1].tex == NULL) {
-        fprintf(stderr, "eidos_bw2_boot: no window: %s\n", SDL_GetError());
-        return -1;
+    if (g_gl != NULL) {
+        int has3d = eidos_gl_has3d(g_gl);
+
+        /* VSync paces the frames on a phone; a run with no one at the
+         * keys goes as fast as it can */
+        eidos_gl_set_vsync(g_gl, getenv("EIDOS_BW2_FAST") == NULL);
+        /* the GPU draws the 3D from the frame's snapshot */
+        g3d_hw_snapshot_enable(has3d);
+        printf("eidos_bw2_boot: OpenGL, 3D %s\n", has3d ? "na GPU" : "na CPU (a GPU nao montou o 3D)");
+    } else {
+        g_window = SDL_CreateWindow("eidos - " BW2_TITLE, ww, wh, SDL_WINDOW_RESIZABLE);
+        g_renderer = g_window != NULL ? SDL_CreateRenderer(g_window, NULL) : NULL;
+        if (g_renderer == NULL) {
+            fprintf(stderr, "eidos_bw2_boot: no window: %s\n", SDL_GetError());
+            return -1;
+        }
+        printf("eidos_bw2_boot: SDL renderer, 3D na CPU\n");
     }
-    SDL_SetTextureScaleMode(g_texture, SDL_SCALEMODE_NEAREST);
+    g_pads[0].drawn_gen = g_pads[1].drawn_gen = -1;
     return 0;
 }
 
@@ -527,6 +704,8 @@ static void bw2_window_input(void)
 
 /* The pad's backing colour (pad.c's BACK) made clear: over the world the
  * buttons stand alone. */
+/* Over the world the buttons' dark backing goes, and the rest is a little
+ * see-through. */
 static void bw2_pad_clear_back(u8 *px, int n)
 {
     int i;
@@ -534,20 +713,10 @@ static void bw2_pad_clear_back(u8 *px, int n)
     for (i = 0; i < n; i++, px += 4) {
         if (px[0] == 0x0B && px[1] == 0x0D && px[2] == 0x11) {
             px[3] = 0;
+        } else {
+            px[3] = (u8)(px[3] * 200u / 255u);
         }
     }
-}
-
-static SDL_Texture *bw2_tex(SDL_Texture **t, int w, int h, SDL_ScaleMode mode, SDL_BlendMode blend)
-{
-    if (*t == NULL) {
-        *t = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, w, h);
-        if (*t != NULL) {
-            SDL_SetTextureScaleMode(*t, mode);
-            SDL_SetTextureBlendMode(*t, blend);
-        }
-    }
-    return *t;
 }
 
 /* The magenta of the 3D layer stand-in, after the 2D side's 6-bit stage. */
@@ -556,49 +725,139 @@ static int bw2_is_sentinel(const u8 *p)
     return p[0] >= 248 && p[1] <= 6 && p[2] >= 248;
 }
 
+/* The main engine's brightness over its 3D: MASTER_BRIGHT, or the 2D
+ * brightness effect (BLDCNT brighten or darken, BLDY) on the 3D layer.
+ * 0 when none; else *c the colour (255 white, 0 black) and *a its weight. */
+static int bw2_bright_3d(u8 *c, u8 *a)
+{
+    u16 bright = bw_io_read16(0x0400006Cu);
+    u32 mode = (bright >> 14) & 3u, k = bright & 0x1Fu;
+
+    if (mode != 1u && mode != 2u) {
+        u32 bld = bw_io_read16(0x04000050u), fx = (bld >> 6) & 3u;
+
+        mode = 0u;
+        if ((fx == 2u || fx == 3u) && (bld & 1u) != 0u) {
+            mode = fx == 2u ? 1u : 2u;
+            k = bw_io_read16(0x04000054u) & 0x1Fu;
+        }
+    }
+    k = k > 16u ? 16u : k;
+    if (mode == 0u || k == 0u) {
+        return 0;
+    }
+    *c = mode == 1u ? 255 : 0;
+    *a = (u8)(k * 255u / 16u);
+    return 1;
+}
+
+/* The brightness over the part of `world` that `ds` does not cover (the
+ * 2D's own pixels already have it). */
+static void bw2_bright_around(const SDL_FRect *world, const SDL_FRect *ds)
+{
+    u8 c, a;
+
+    if (!bw2_bright_3d(&c, &a)) {
+        return;
+    }
+    if (ds == NULL) {
+        bw2_fill(c, c, c, a, world);
+        return;
+    }
+    {
+        SDL_FRect l = { world->x, world->y, ds->x - world->x, world->h };
+        SDL_FRect r = { ds->x + ds->w, world->y, world->x + world->w - (ds->x + ds->w), world->h };
+        SDL_FRect t = { ds->x, world->y, ds->w, ds->y - world->y };
+        SDL_FRect b = { ds->x, ds->y + ds->h, ds->w, world->y + world->h - (ds->y + ds->h) };
+
+        if (l.w > 0.5f) {
+            bw2_fill(c, c, c, a, &l);
+        }
+        if (r.w > 0.5f) {
+            bw2_fill(c, c, c, a, &r);
+        }
+        if (t.h > 0.5f) {
+            bw2_fill(c, c, c, a, &t);
+        }
+        if (b.h > 0.5f) {
+            bw2_fill(c, c, c, a, &b);
+        }
+    }
+}
+
 /*
- * The world of the one-screen layout.  The main engine's screen is composed
+ * The main engine's screen with the GPU's 3D (docs/gpu-3d.md, as Black's
+ * eidos draws it).  The screen was composed over an opaque white 3D layer
+ * (`main`) and, in the same pass, over an opaque black one (g_zero).  Where
+ * the two agree no 3D shows; where they differ the difference is how much
+ * of the 3D shows through (a 2D pixel blended over it, a fade): the screen
+ * is then  zero + k * 3D  with k = (main - zero) / white.  So the window
+ * shows the GPU's 3D, drawn at the size it is shown over `r3`, and over it
+ * the 2D in `r2` as a picture whose alpha is 1 - k and whose colour is
+ * zero / (1 - k).  When the 3D's clear colour is see-through, the screen
+ * with its 3D layer off goes under it.
+ */
+static void bw2_screen_gpu3d(const G3dSnapshot *snap, const u8 *main, int zero_ok, int behind_ok,
+                             const SDL_FRect *r3, const SDL_FRect *r2)
+{
+    int x, y, w, h, i;
+
+    if (behind_ok) {
+        bw2_img_set(&g_img_behind, g_behind, 256, 192, 0);
+        bw2_img_draw(&g_img_behind, r2);
+    }
+    bw2_px_rect(r3, &x, &y, &w, &h);
+    if (w > 0 && h > 0 && eidos_gl_render3d(g_gl, snap, w, h) == 0) {
+        g_gl3d = eidos_gl_view_keep3d(g_gl, g_gl3d, w, h);
+        if (g_gl3d != 0) {
+            eidos_gl_view_draw(g_gl, g_gl3d, 0, x, y, w, h, 1, NULL);
+        }
+    }
+    bw2_bright_around(r3, r2);
+    for (i = 0; i < 256 * 192; i++) {
+        const u8 *p = main + i * 4, *z = g_zero + i * 4;
+        u8 *o = g_over + i * 4;
+
+        if (zero_ok) {
+            int d = (p[0] - z[0]) + (p[1] - z[1]) + (p[2] - z[2]);
+            int a = 765 - (d < 0 ? 0 : d > 765 ? 765 : d);
+
+            o[3] = (u8)(a * 255 / 765);
+            if (o[3] == 0) {
+                o[0] = o[1] = o[2] = 0;
+            } else {
+                int k;
+
+                for (k = 0; k < 3; k++) {
+                    int v = z[k] * 255 / o[3];
+
+                    o[k] = (u8)(v > 255 ? 255 : v);
+                }
+            }
+        } else {
+            /* no compose over black: the white stand-in alone shows the 3D */
+            memcpy(o, p, 3);
+            o[3] = p[0] == 255 && p[1] == 255 && p[2] == 255 ? 0 : 255;
+        }
+    }
+    bw2_img_set(&g_img2d, g_over, 256, 192, 0);
+    bw2_img_draw(&g_img2d, r2);
+}
+
+/*
+ * The world of the one-screen layout, the 3D the CPU's (SDL's renderer, or
+ * a frame the GPU path cannot draw).  The main engine's screen is composed
  * a second time at DS size, over a 3D layer of one colour.  Where that shows
  * the colour, nothing of the 2D covers the 3D, and the window shows the
  * widened 3D there; elsewhere it shows the upper screen as composed (a 2D
  * pixel blended over the 3D keeps its blend).  The 3D is drawn over the
  * whole world rectangle with the master brightness over it, then the 2D in
- * the DS's rectangle at its middle.  A scene whose main
- * screen has no 3D layer, or whose 3D is on the lower screen, is the upper
- * screen at the DS's shape in the middle.
+ * the DS's rectangle at its middle.
  */
-static void bw2_present_one(const u8 *f1, const u8 *f, u32 n)
+static void bw2_world_cpu3d(const u8 *f, u32 n)
 {
-    u32 dispcnt = bw_io_read32(0x04000000u);
-    u16 bright = bw_io_read16(0x0400006Cu);
-    int main_top = (bw_io_read16(0x04000304u) & 0x8000u) != 0;
-    int wide = f != NULL && main_top && (dispcnt & 0x108u) == 0x108u && ((dispcnt >> 16) & 3u) == 1u;
-    static u32 scale3d;
     int i;
 
-    if (scale3d == 0u) {
-        const char *e = getenv("EIDOS_BW2_3D_SCALE");
-
-        scale3d = e != NULL ? (u32)atoi(e) : 1u;
-        scale3d = scale3d < 1u ? 1u : scale3d > 4u ? 4u : scale3d;
-        g_panel = getenv("EIDOS_BW2_PANEL") != NULL;
-    }
-    if (g_layout == BW2_LAYOUT_SIDE) {
-        wide = 0;
-        g3d_hw_set_scale(1u);
-        g3d_hw_set_view_scale(4096, 4096);
-    } else {
-        /* the next frame's 3D: wider by the window's shape (and finer with
-         * EIDOS_BW2_3D_SCALE) */
-        g3d_hw_set_scale(scale3d);
-        g3d_hw_set_view_scale((s32)(4096u * 256u / (u32)g_wide_px), 4096);
-    }
-    g_side = !wide;
-    if (!wide) {
-        SDL_RenderTexture(g_renderer, g_texture, &(SDL_FRect){ 0.0f, 0.0f, 256.0f, 192.0f }, &g_side_top);
-        SDL_RenderTexture(g_renderer, g_texture, &(SDL_FRect){ 0.0f, 192.0f, 256.0f, 192.0f }, &g_side_low);
-        return;
-    }
     if (g_sentinel[3] == 0) {
         for (i = 0; i < 256 * 192; i++) {
             g_sentinel[i * 4 + 0] = 252;
@@ -607,41 +866,40 @@ static void bw2_present_one(const u8 *f1, const u8 *f, u32 n)
             g_sentinel[i * 4 + 3] = 255;
         }
     }
-    (void)f1;
     if (g2d_hw_main_graphics_dsmem(g_sentinel, g_sent) != 0) {
-        SDL_RenderTexture(g_renderer, g_texture, &(SDL_FRect){ 0.0f, 0.0f, 256.0f, 192.0f }, &g_ds_rect);
+        bw2_img_draw(&g_img_top, &g_ds_rect);
         return;
     }
     for (i = 0; i < 256 * 192; i++) {
         memcpy(g_over + i * 4, g_screens + i * 4, 3);   /* the upper screen as composed */
         g_over[i * 4 + 3] = bw2_is_sentinel(g_sent + i * 4) ? 0 : 255;
     }
-    if (g_tex3d != NULL && g_tex3d_n != n) {
-        SDL_DestroyTexture(g_tex3d);
-        g_tex3d = NULL;
-    }
-    g_tex3d_n = n;
-    /* nearest, as the 2D: the DS's pixels sharp, not smeared */
-    if (bw2_tex(&g_tex3d, 256 * (int)n, 192 * (int)n, SDL_SCALEMODE_NEAREST, SDL_BLENDMODE_NONE) != NULL) {
-        SDL_UpdateTexture(g_tex3d, NULL, f, 256 * (int)n * 4);
-        SDL_RenderTexture(g_renderer, g_tex3d, NULL, &g_world_rect);
-    }
-    /* MASTER_BRIGHT: mode 1 toward white, 2 toward black, by 0..16 */
-    if ((bright >> 14) == 1u || (bright >> 14) == 2u) {
-        u32 k = bright & 0x1Fu;
-        u8 c = (bright >> 14) == 1u ? 255 : 0;
+    /* nearest, as the 2D: the DS's pixels sharp, not smeared; opaque */
+    {
+        static u8 *opaque;
+        static size_t size;
+        size_t need = (size_t)256 * n * 192 * n * 4;
 
-        k = k > 16u ? 16u : k;
-        SDL_SetRenderDrawBlendMode(g_renderer, SDL_BLENDMODE_BLEND);
-        SDL_SetRenderDrawColor(g_renderer, c, c, c, (u8)(k * 255u / 16u));
-        SDL_RenderFillRect(g_renderer, &g_world_rect);
-        SDL_SetRenderDrawBlendMode(g_renderer, SDL_BLENDMODE_NONE);
+        if (need > size) {
+            free(opaque);
+            opaque = (u8 *)malloc(need);
+            size = opaque != NULL ? need : 0;
+        }
+        if (opaque != NULL) {
+            size_t k;
+
+            memcpy(opaque, f, need);
+            for (k = 3; k < need; k += 4) {
+                opaque[k] = 255;
+            }
+            bw2_img_set(&g_img3d, opaque, 256 * (int)n, 192 * (int)n, 0);
+            bw2_img_draw(&g_img3d, &g_world_rect);
+        }
     }
+    bw2_bright_around(&g_world_rect, NULL);
     /* the 2D, already through the master brightness */
-    if (bw2_tex(&g_tex2d, 256, 192, SDL_SCALEMODE_NEAREST, SDL_BLENDMODE_BLEND) != NULL) {
-        SDL_UpdateTexture(g_tex2d, NULL, g_over, 256 * 4);
-        SDL_RenderTexture(g_renderer, g_tex2d, NULL, &g_ds_rect);
-    }
+    bw2_img_set(&g_img2d, g_over, 256, 192, 0);
+    bw2_img_draw(&g_img2d, &g_ds_rect);
 }
 
 /* The lower screen's panel (when it is up) and the button that brings it. */
@@ -653,17 +911,12 @@ static void bw2_present_panel(void)
     if (g_side) {
         return;
     }
-    if (g_panel && !g_menu && bw2_tex(&g_texlow, 256, 192, SDL_SCALEMODE_NEAREST, SDL_BLENDMODE_NONE) != NULL) {
+    if (g_panel && !g_menu) {
         SDL_FRect frame = { g_panel_rect.x - 3.0f, g_panel_rect.y - 3.0f, g_panel_rect.w + 6.0f,
                             g_panel_rect.h + 6.0f };
 
-        SDL_UpdateTexture(g_texlow, NULL, g_screens + 256 * 192 * 4, 256 * 4);
-        SDL_SetRenderDrawColor(g_renderer, 0xF4, 0xF5, 0xF8, 255);
-        SDL_RenderFillRect(g_renderer, &frame);
-        SDL_RenderTexture(g_renderer, g_texlow, NULL, &g_panel_rect);
-    }
-    if (bw2_tex(&g_tex_toggle, 32, 32, SDL_SCALEMODE_LINEAR, SDL_BLENDMODE_BLEND) == NULL) {
-        return;
+        bw2_fill(0xF4, 0xF5, 0xF8, 255, &frame);
+        bw2_img_draw(&g_img_low, &g_panel_rect);
     }
     if (drawn != g_panel) {
         int x, y;
@@ -689,58 +942,34 @@ static void bw2_present_panel(void)
                 }
             }
         }
-        SDL_UpdateTexture(g_tex_toggle, NULL, icon, 32 * 4);
+        bw2_img_set(&g_img_toggle, icon, 32, 32, 1);
         drawn = g_panel;
     }
-    SDL_RenderTexture(g_renderer, g_tex_toggle, NULL, &g_toggle_rect);
+    bw2_img_draw(&g_img_toggle, &g_toggle_rect);
 }
 
-/* The two screens composed from the DS's registers and memory, shown. */
-static void bw2_window_present(void)
+/* The buttons and the LOG menu over the screens. */
+static void bw2_present_over(void)
 {
-    u64 now;
+    int k;
 
-    const u8 *f = g3d_hw_frame();
-    u32 n = g3d_hw_frame_scale();
+    for (k = 0; k < g_npads; k++) {
+        Bw2PadPic *p = &g_pads[k];
+        int pw = (p->part == BW2_PAD_FULL ? BW2_PAD_W : BW2_PAD_SIDE_W) * BW2_PAD_K;
 
-    /* the 2D side and the capture take the 3D at DS size */
-    if (f != NULL && n > 1u) {
-        g2d_hw_box_downsample(f, n, g_f1);
-    }
-    g2d_hw_render_dsmem(f != NULL && n > 1u ? g_f1 : f, g_screens, g_screens + 256 * 192 * 4, g_unsupported);
-    SDL_UpdateTexture(g_texture, NULL, g_screens, 256 * 4);
-    SDL_SetRenderDrawColor(g_renderer, 0, 0, 0, 255);
-    SDL_RenderClear(g_renderer);
-    if (g_one) {
-        bw2_present_one(f != NULL && n > 1u ? g_f1 : f, f, n);
-    } else {
-        g3d_hw_set_scale(1u);
-        g3d_hw_set_view_scale(4096, 4096);
-        SDL_RenderTexture(g_renderer, g_texture, NULL, &g_screen_rect);
-    }
-    {
-        int k;
-
-        for (k = 0; k < g_npads; k++) {
-            Bw2PadPic *p = &g_pads[k];
-            int pw = (p->part == BW2_PAD_FULL ? BW2_PAD_W : BW2_PAD_SIDE_W) * BW2_PAD_K;
-            SDL_Rect area = { 0, 0, pw, p->h * BW2_PAD_K };
-            SDL_FRect src = { 0.0f, 0.0f, (float)pw, (float)(p->h * BW2_PAD_K) };
-
-            if (g_lit != p->drawn || p->h != p->drawn_h || g_status_gen != p->drawn_gen || g_one != p->drawn_one) {
-                bw2_pad_draw(p->part, p->px, p->h, g_lit, g_status_left, g_status_right);
-                if (g_one) {
-                    bw2_pad_clear_back(p->px, pw * p->h * BW2_PAD_K);
-                }
-                p->drawn_one = g_one;
-                SDL_UpdateTexture(p->tex, &area, p->px, pw * 4);
-                p->drawn = g_lit;
-                p->drawn_h = p->h;
-                p->drawn_gen = g_status_gen;
+        if (g_lit != p->drawn || p->h != p->drawn_h || g_status_gen != p->drawn_gen || g_one != p->drawn_one) {
+            bw2_pad_draw(p->part, p->px, p->h, g_lit, g_status_left, g_status_right);
+            if (g_one) {
+                bw2_pad_clear_back(p->px, pw * p->h * BW2_PAD_K);
             }
-            SDL_SetTextureAlphaMod(p->tex, g_one ? 200 : 255);
-            SDL_RenderTexture(g_renderer, p->tex, &src, &p->rect);
+            /* drawn at BW2_PAD_K times its size: smooth when scaled */
+            bw2_img_set(&p->img, p->px, pw, p->h * BW2_PAD_K, 1);
+            p->drawn_one = g_one;
+            p->drawn = g_lit;
+            p->drawn_h = p->h;
+            p->drawn_gen = g_status_gen;
         }
+        bw2_img_draw(&p->img, &p->rect);
     }
     if (g_one) {
         bw2_present_panel();
@@ -757,63 +986,145 @@ static void bw2_window_present(void)
         if (g_one) {
             lower = g_side ? g_side_low : g_panel_rect;
         }
-
         items[1] = g_rec ? "GRAVAR: LIGADO" : "GRAVAR: DESLIGADO";
         items[2] = g_layout == BW2_LAYOUT_ONE ? "TELAS: UNICA"
                  : g_layout == BW2_LAYOUT_SIDE ? "TELAS: LADO A LADO" : "TELAS: EMPILHADAS";
-        if (g_menu_tex == NULL) {
-            g_menu_tex = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_RGBA32,
-                                           SDL_TEXTUREACCESS_STREAMING, 256, 192);
-            if (g_menu_tex != NULL) {
-                SDL_SetTextureScaleMode(g_menu_tex, SDL_SCALEMODE_NEAREST);
-            }
-            g_menu_drawn = -1;
+        if (state != g_menu_drawn) {
+            bw2_menu_draw(g_menu_px, 256, 192, title, items, BW2_MENU_ITEMS, g_menu_sel);
+            bw2_img_set(&g_menu_img, g_menu_px, 256, 192, 0);
+            g_menu_drawn = state;
         }
-        if (g_menu_tex != NULL) {
-            if (state != g_menu_drawn) {
-                bw2_menu_draw(g_menu_px, 256, 192, title, items, BW2_MENU_ITEMS, g_menu_sel);
-                SDL_UpdateTexture(g_menu_tex, NULL, g_menu_px, 256 * 4);
-                g_menu_drawn = state;
-            }
-            SDL_RenderTexture(g_renderer, g_menu_tex, NULL, &lower);
-        }
+        bw2_img_draw(&g_menu_img, &lower);
     }
-    {
-        /* EIDOS_BW2_WINSHOT=<file> with EIDOS_BW2_SHOT_EVERY=<n>: the window
-         * as shown, every n frames, as <file>.<frame>.bmp */
-        const char *ws = getenv("EIDOS_BW2_WINSHOT"), *ev = getenv("EIDOS_BW2_SHOT_EVERY");
-        u64 fr = eidos_frame_count(&g_loop);
+}
 
-        if (ws != NULL && ev != NULL && atol(ev) > 0 && fr % (u64)atol(ev) == 0u) {
-            SDL_Surface *sf = SDL_RenderReadPixels(g_renderer, NULL);
-            char path[1100];
+/* about 60 frames a second (EIDOS_BW2_FAST=1: as fast as it goes, for a
+ * long run with no one at the keys; with VSync the swap already waited) */
+static void bw2_pace(void)
+{
+    static int fast = -1;
+    u64 now = SDL_GetTicks();
 
-            snprintf(path, sizeof path, "%s.%06llu.bmp", ws, (unsigned long long)fr);
-            if (sf != NULL) {
-                SDL_SaveBMP(sf, path);
-                SDL_DestroySurface(sf);
-            }
-        }
+    if (fast < 0) {
+        fast = getenv("EIDOS_BW2_FAST") != NULL;
     }
-    SDL_RenderPresent(g_renderer);
-    /* about 60 frames a second (EIDOS_BW2_FAST=1: as fast as it goes, for
-     * a long run with no one at the keys) */
-    now = SDL_GetTicks();
-    {
-        static int fast = -1;
-
-        if (fast < 0) {
-            fast = getenv("EIDOS_BW2_FAST") != NULL;
-        }
-        if (fast) {
-            g_next_ms = now;
-            return;
-        }
+    if (fast) {
+        g_next_ms = now;
+        return;
     }
     if (g_next_ms > now) {
         SDL_Delay((u32)(g_next_ms - now));
     }
     g_next_ms = (g_next_ms > now ? g_next_ms : now) + 16;
+}
+
+/* The two screens composed from the DS's registers and memory, shown. */
+static void bw2_window_present(void)
+{
+    const u8 *f = g3d_hw_frame();
+    u32 n = g3d_hw_frame_scale();
+    const u8 *f2d = f;
+    const G3dSnapshot *snap = NULL;
+    u32 dispcnt = bw_io_read32(0x04000000u);
+    int main_top = (bw_io_read16(0x04000304u) & 0x8000u) != 0;
+    int layer3d = (dispcnt & 0x108u) == 0x108u && ((dispcnt >> 16) & 3u) == 1u;
+    int gpu3d = 0, zero_ok = 0, behind_ok = 0, wide;
+    u32 sn[2] = { 1u, 1u };
+    SDL_FRect rt, rb;
+
+    /* the 2D side and the capture take the 3D at DS size */
+    if (f != NULL && n > 1u) {
+        g2d_hw_box_downsample(f, n, g_f1);
+        f2d = g_f1;
+    }
+    if (g_gl != NULL && eidos_gl_has3d(g_gl)) {
+        snap = g3d_hw_snapshot();
+        if (snap != NULL && snap->unsupported == 0u) {
+            if ((bw_io_read32(0x04000064u) & 0x80000000u) != 0u) {
+                /* the display capture reads the 3D layer: the real frame at
+                 * DS size, drawn by the GPU */
+                if (eidos_gl_read3d_1x(g_gl, snap, g_f1, 0) >= 0) {
+                    f2d = g_f1;
+                }
+            } else if (layer3d) {
+                gpu3d = 1;
+            }
+        }
+        /* the next frame: the CPU draws its 3D only when the GPU cannot */
+        g3d_hw_skip_raster(snap != NULL && snap->unsupported == 0u);
+        g3d_hw_set_scale(1u);
+    }
+    if (gpu3d) {
+        if (g_white[3] == 0) {
+            memset(g_white, 255, sizeof g_white);
+        }
+        f2d = g_white;
+        g2d_hw_main_zero_request(g_zero);
+    }
+    (void)g2d_hw_render_dsmem_adaptive_ex(1u, f2d, g_screens, g_screens + 256 * 192 * 4, g_unsupported, sn,
+                                          gpu3d && ((snap->clear_color >> 16) & 0x1Fu) == 0u ? g_behind : NULL,
+                                          &behind_ok);
+    if (gpu3d) {
+        zero_ok = g2d_hw_main_zero_done();
+        g2d_hw_main_zero_request(NULL);
+    }
+    bw2_img_set(&g_img_top, g_screens, 256, 192, 0);
+    bw2_img_set(&g_img_low, g_screens + 256 * 192 * 4, 256, 192, 0);
+    bw2_draw_begin();
+
+    /* where the two screens go */
+    rt = (SDL_FRect){ g_screen_rect.x, g_screen_rect.y, g_screen_rect.w, g_screen_rect.h / 2.0f };
+    rb = (SDL_FRect){ g_screen_rect.x, g_screen_rect.y + g_screen_rect.h / 2.0f, g_screen_rect.w,
+                      g_screen_rect.h / 2.0f };
+    wide = g_one && g_layout == BW2_LAYOUT_ONE && f != NULL && main_top && layer3d;
+    g_side = g_one && !wide;
+    if (g_one) {
+        static int panel_env = -1;
+
+        if (panel_env < 0) {
+            panel_env = getenv("EIDOS_BW2_PANEL") != NULL;
+            g_panel = panel_env;
+        }
+        rt = g_side_top;
+        rb = g_side_low;
+    }
+    /* the next frame's 3D: wider by the window's shape in the one-screen
+     * world, the DS's own view otherwise */
+    g3d_hw_set_view_scale(wide ? (s32)(4096u * 256u / (u32)g_wide_px) : 4096, 4096);
+    if (g_gl == NULL || !eidos_gl_has3d(g_gl)) {
+        static u32 scale3d;
+
+        if (scale3d == 0u) {
+            /* EIDOS_BW2_3D_SCALE: the CPU's 3D finer in the world */
+            const char *e = getenv("EIDOS_BW2_3D_SCALE");
+
+            scale3d = e != NULL ? (u32)atoi(e) : 1u;
+            scale3d = scale3d < 1u ? 1u : scale3d > 4u ? 4u : scale3d;
+        }
+        g3d_hw_set_scale(wide ? scale3d : 1u);
+    }
+    if (wide) {
+        if (gpu3d) {
+            bw2_screen_gpu3d(snap, g_screens, zero_ok, behind_ok, &g_world_rect, &g_ds_rect);
+        } else {
+            bw2_world_cpu3d(f, n);
+        }
+    } else {
+        /* the main engine's screen with the GPU's 3D, the other as composed */
+        int main_i = main_top ? 0 : 1;
+
+        if (gpu3d) {
+            bw2_screen_gpu3d(snap, g_screens + (size_t)main_i * 256 * 192 * 4, zero_ok, behind_ok,
+                             main_i == 0 ? &rt : &rb, main_i == 0 ? &rt : &rb);
+            bw2_img_draw(main_i == 0 ? &g_img_low : &g_img_top, main_i == 0 ? &rb : &rt);
+        } else {
+            bw2_img_draw(&g_img_top, &rt);
+            bw2_img_draw(&g_img_low, &rb);
+        }
+    }
+    bw2_present_over();
+    bw2_draw_end();
+    bw2_pace();
 }
 /* The display registers, read through the register file (sdk/dsmem.h),
  * not the DS address: a 64-bit host has no identity map. */
@@ -1247,11 +1558,13 @@ static void bw2_status(u8 r, u8 g, u8 b, float frac)
             bw2_layout(w, h);
         }
     }
-    SDL_UpdateTexture(g_texture, NULL, g_screens, 256 * 4);
-    SDL_SetRenderDrawColor(g_renderer, 0, 0, 0, 255);
-    SDL_RenderClear(g_renderer);
-    SDL_RenderTexture(g_renderer, g_texture, NULL, &g_screen_rect);
-    SDL_RenderPresent(g_renderer);
+    bw2_img_set(&g_img_top, g_screens, 256, 192, 0);
+    bw2_img_set(&g_img_low, g_screens + 256 * 192 * 4, 256, 192, 0);
+    bw2_draw_begin();
+    bw2_img_draw(&g_img_top, &(SDL_FRect){ g_screen_rect.x, g_screen_rect.y, g_screen_rect.w, g_screen_rect.h / 2.0f });
+    bw2_img_draw(&g_img_low, &(SDL_FRect){ g_screen_rect.x, g_screen_rect.y + g_screen_rect.h / 2.0f,
+                                            g_screen_rect.w, g_screen_rect.h / 2.0f });
+    bw2_draw_end();
 }
 
 static int bw2_progress(void *ctx, u32 done, u32 total, const char *what)

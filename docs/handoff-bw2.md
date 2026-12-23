@@ -146,3 +146,22 @@ Em ordem:
    deve ser ignorada) e ver até onde o boot chega.
 
 Expectativa realista: um APK que abre e para cedo deve sair antes. Jogar de verdade exige as etapas 1 a 3 completas.
+
+## Desenho pela GPU (3D na resolução da tela)
+
+O runner do BW2 (`engine/boot_bw2/main.c`) abre a janela com OpenGL e usa o apresentador do eidos
+(`engine/platform/plat_gl*.c`, API `eidos_gl_view_*`). Sem OpenGL, ou com `EIDOS_BW2_NOGL=1`, volta ao
+renderer do SDL e ao 3D da CPU.
+
+- A GPU desenha o 3D a partir do snapshot do quadro (`g3d_hw_snapshot`) no tamanho em que ele aparece na janela.
+  A CPU deixa de rasterizar o 3D (`g3d_hw_skip_raster`), exceto quando o snapshot usa algo que a GPU não cobre.
+- O 2D da tela principal é composto duas vezes no mesmo passe: sobre um 3D branco opaco e sobre um preto
+  (`g2d_hw_main_zero_request`). A diferença dá, por pixel, quanto do 3D aparece. O 2D vira uma imagem com
+  alfa = 1 − k e cor = preto / (1 − k), desenhada sobre o 3D da GPU. Assim valem a mistura de 2D sobre 3D e os
+  fades.
+- Com a captura de tela ligada (`DISPCAPCNT`), o quadro 1x vem da GPU (`eidos_gl_read3d_1x`) e a tela é mostrada
+  como composta.
+- O 3D da GPU deixa a viewport no tamanho dele. `eidos_gl_view_keep3d` devolve a viewport da janela.
+- As 4 funções do cenário de batalha refeito do Black (`bmap_leaf_*`, `bmap_mount_hidden`) respondem
+  "nenhum" em `engine/boot_bw2/bmap_off.c`.
+- Teste local com GPU simulada (Mesa llvmpipe): `SDL_VIDEO_DRIVER=offscreen` com `libegl1` e `libegl-mesa0`.

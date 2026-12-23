@@ -123,6 +123,14 @@ unsigned eidos_gl_view_keep3d(EidosGl *g, unsigned tex, int w, int h)
     g->glBindFramebuffer(GL_FRAMEBUFFER, g->fb[0].fbo);
     glCopyTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 0, 0, w, h, 0);
     g->glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (g_view.win_w > 0 && g_view.win_h > 0) {
+        /* back to the window as eidos_gl_view_begin left it: the 3D's pass
+         * drew at its own size and with its own tests */
+        glViewport(0, 0, g_view.win_w, g_view.win_h);
+        glDisable(GL_DEPTH_TEST);
+        glDisable(GL_CULL_FACE);
+        glDisable(GL_SCISSOR_TEST);
+    }
     return (unsigned)t;
 }
 
@@ -146,6 +154,19 @@ unsigned eidos_gl_view_upload(EidosGl *g, unsigned tex, const unsigned char *rgb
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
     }
     return (unsigned)t;
+}
+
+void eidos_gl_view_filter(EidosGl *g, unsigned tex, int linear)
+{
+    GLint f = linear ? GL_LINEAR : GL_NEAREST;
+
+    (void)g;
+    if (tex == 0) {
+        return;
+    }
+    glBindTexture(GL_TEXTURE_2D, (GLuint)tex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, f);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, f);
 }
 
 void eidos_gl_view_free(EidosGl *g, unsigned tex)
