@@ -86,7 +86,7 @@ typedef struct Bw2PadPic {
     SDL_FRect rect;                     /* where it shows */
     SDL_Texture *tex;
     u32 drawn;                          /* the buttons lit in the picture */
-    int drawn_h, drawn_gen;
+    int drawn_h, drawn_gen, drawn_one;
     u8 px[BW2_PAD_PX];
 } Bw2PadPic;
 static Bw2PadPic g_pads[2];
@@ -99,7 +99,7 @@ static int g_menu_release;      /* closed: the game waits for every release */
 static SDL_Texture *g_menu_tex;
 static u8 g_menu_px[256 * 192 * 4];
 static int g_menu_drawn = -1;
-#define BW2_MENU_ITEMS 3
+#define BW2_MENU_ITEMS 4
 static u32 g_unsupported[2];            /* what the 2D renderer left out */
 /* the debug log of a phone run (bw2_debug_open): its folder, "" when the
  * run writes to its own output */
@@ -107,6 +107,27 @@ static char g_debug_dir[1100];
 static char g_status_left[24] = "B" BW2_STR(EIDOS_BW2_BUILD), g_status_right[16];   /* frames, fps */
 static int g_status_gen;
 static SDL_FRect g_screen_rect;
+/*
+ * The one-screen layout (docs/one-screen-ui.md, the idea of Black's
+ * engine/ui): in a landscape window the world fills the window, its 3D
+ * widened to the window's shape (the DS's vertical view kept, more shown to
+ * the sides, g3d_hw_set_view_scale) and the screen's 2D layers at the DS's
+ * shape in the middle; the lower screen comes up as a panel when the
+ * player asks for it (the button at the top right), where the stylus
+ * touches it.  A portrait window keeps the two screens above each other.
+ */
+static int g_one_wanted = 1;            /* the player's choice (the LOG menu) */
+static int g_one;                       /* the layout in force this frame */
+static int g_panel;                     /* the lower screen shown as a panel */
+static int g_wide_px = 256;             /* the widened view's width in DS pixels */
+static SDL_FRect g_world_rect, g_ds_rect, g_panel_rect, g_toggle_rect;
+static int g_side;                      /* this frame: the two screens side by side */
+static SDL_FRect g_side_top, g_side_low;
+static SDL_Texture *g_tex3d, *g_tex2d, *g_texlow, *g_tex_toggle;
+static u32 g_tex3d_n;
+static u8 g_f1[256 * 192 * 4];          /* the 3D frame at DS size */
+static u8 g_with[256 * 192 * 4], g_sent[256 * 192 * 4], g_over[256 * 192 * 4];
+static u8 g_sentinel[256 * 192 * 4];    /* a 3D layer of one colour no art uses */
 /* the fingers down, in window coordinates */
 #define BW2_FINGERS 10
 static struct { SDL_FingerID id; float x, y; int down; } g_fingers[BW2_FINGERS];
@@ -152,6 +173,72 @@ static void bw2_layout(int w, int h)
     g_screen_rect.h = sh;
     g_screen_rect.x = ((float)w - sw) / 2.0f;
     g_screen_rect.y = full > 0 ? 0.0f : ((float)h - sh) / 2.0f;
+    g_one = g_one_wanted && w > h;
+    if (g_one) {
+        float s = (float)h / 192.0f, ww, size;
+        int wide = (int)((float)w / s);
+
+        /* no more than 448 DS pixels: past that the game's culling and its
+         * maps' edges show */
+        wide = wide < 256 ? 256 : wide > 448 ? 448 : wide;
+        g_wide_px = wide;
+        ww = (float)wide * s;
+        g_world_rect.x = ((float)w - ww) / 2.0f;
+        g_world_rect.y = 0.0f;
+        g_world_rect.w = ww;
+        g_world_rect.h = (float)h;
+        g_ds_rect.w = 256.0f * s;
+        g_ds_rect.h = (float)h;
+        g_ds_rect.x = ((float)w - g_ds_rect.w) / 2.0f;
+        g_ds_rect.y = 0.0f;
+        g_panel_rect.h = (float)h * 0.44f;
+        g_panel_rect.w = g_panel_rect.h * 4.0f / 3.0f;
+        g_panel_rect.x = ((float)w - g_panel_rect.w) / 2.0f;
+        g_panel_rect.y = (float)h - g_panel_rect.h - (float)h * 0.02f;
+        {
+            /* a scene with no world to widen (the title, the menus, the
+             * name entry): the two screens side by side, as Black's
+             * interface falls back to them */
+            float room = (float)w - 2.0f * ((float)h * 0.30f < (float)h / 4.0f ? (float)h / 4.0f : (float)h * 0.30f);
+            float sc;
+
+            /* between the buttons, unless that leaves the screens too small */
+            room = room < (float)w * 0.6f ? (float)w : room;
+            sc = room / 512.0f < (float)h / 192.0f ? room / 512.0f : (float)h / 192.0f;
+
+            g_side_top.w = g_side_low.w = 256.0f * sc;
+            g_side_top.h = g_side_low.h = 192.0f * sc;
+            g_side_top.x = ((float)w - 512.0f * sc) / 2.0f;
+            g_side_low.x = g_side_top.x + 256.0f * sc;
+            g_side_top.y = g_side_low.y = ((float)h - 192.0f * sc) / 2.0f;
+        }
+        size = (float)h * 0.12f;
+        g_toggle_rect.w = size;
+        g_toggle_rect.h = size;
+        g_toggle_rect.x = (float)w - size - (float)h * 0.03f;
+        g_toggle_rect.y = (float)h * 0.03f;
+        /* over the world the buttons are smaller: about a third of the
+         * height each side, so the middle (the game's text) stays clear */
+        {
+            int k;
+            float side1 = (float)h * 0.30f;
+
+            side1 = side1 < (float)h / 4.0f ? (float)h / 4.0f : side1;
+            for (k = 0; k < g_npads; k++) {
+                Bw2PadPic *p = &g_pads[k];
+
+                if (p->part == BW2_PAD_FULL || p->rect.w <= side1) {
+                    continue;
+                }
+                p->h = (int)((float)h * (float)BW2_PAD_SIDE_W / side1);
+                p->h = p->h > BW2_PAD_MAX_H ? BW2_PAD_MAX_H : p->h;
+                p->rect.w = side1;
+                p->rect.h = (float)p->h * side1 / (float)BW2_PAD_SIDE_W;
+                p->rect.x = p->part == BW2_PAD_LEFT ? 0.0f : (float)w - side1;
+                p->rect.y = ((float)h - p->rect.h) / 2.0f;
+            }
+        }
+    }
     {
         static int last_w, last_h;
 
@@ -196,7 +283,18 @@ static int bw2_window_open(void)
     }
     /* a finger is read as a finger (bw2_finger), not as the mouse too */
     SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
-    g_window = SDL_CreateWindow("eidos - " BW2_TITLE, 512, 768, SDL_WINDOW_RESIZABLE);
+    {
+        /* EIDOS_BW2_WIN=<w>x<h>: the window's size (a run with no one at
+         * the keys, in a phone's shape) */
+        int ww = 512, wh = 768;
+        const char *e = getenv("EIDOS_BW2_WIN");
+
+        if (e != NULL && sscanf(e, "%dx%d", &ww, &wh) != 2) {
+            ww = 512;
+            wh = 768;
+        }
+        g_window = SDL_CreateWindow("eidos - " BW2_TITLE, ww, wh, SDL_WINDOW_RESIZABLE);
+    }
     g_renderer = g_window != NULL ? SDL_CreateRenderer(g_window, NULL) : NULL;
     g_texture = g_renderer != NULL ? SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_RGBA32,
                                                        SDL_TEXTUREACCESS_STREAMING, 256, 384)
@@ -240,6 +338,7 @@ static void bw2_window_input(void)
     BwInputState in = { 0 };
     SDL_Event ev;
     const bool *keys;
+    int on_toggle = 0;
     float mx, my;
     int w = 1, h = 1;
     size_t i;
@@ -260,6 +359,7 @@ static void bw2_window_input(void)
         return;
     }
     bw2_layout(w, h);
+    on_toggle = 0;
     keys = SDL_GetKeyboardState(NULL);
     for (i = 0; i < sizeof map / sizeof map[0]; i++) {
         if (keys[map[i].sc]) {
@@ -284,6 +384,11 @@ static void bw2_window_input(void)
             px = mx;
             py = my;
         }
+        if (g_one && !g_side && px >= g_toggle_rect.x && px < g_toggle_rect.x + g_toggle_rect.w
+            && py >= g_toggle_rect.y && py < g_toggle_rect.y + g_toggle_rect.h) {
+            on_toggle = 1;
+            continue;
+        }
         {
             int k, on_pad = 0;
 
@@ -302,6 +407,22 @@ static void bw2_window_input(void)
                 continue;
             }
         }
+        if (g_one) {
+            /* the stylus on the lower screen's panel, when it is up */
+            if (!in.touch && g_side && px >= g_side_low.x && px < g_side_low.x + g_side_low.w
+                && py >= g_side_low.y && py < g_side_low.y + g_side_low.h) {
+                in.touch = 1;
+                in.touch_x = (int)((px - g_side_low.x) * 256.0f / g_side_low.w);
+                in.touch_y = (int)((py - g_side_low.y) * 192.0f / g_side_low.h);
+            }
+            if (!in.touch && !g_side && (g_panel || g_menu) && px >= g_panel_rect.x && px < g_panel_rect.x + g_panel_rect.w
+                && py >= g_panel_rect.y && py < g_panel_rect.y + g_panel_rect.h) {
+                in.touch = 1;
+                in.touch_x = (int)((px - g_panel_rect.x) * 256.0f / g_panel_rect.w);
+                in.touch_y = (int)((py - g_panel_rect.y) * 192.0f / g_panel_rect.h);
+            }
+            continue;
+        }
         if (!in.touch && px >= g_screen_rect.x && px < g_screen_rect.x + g_screen_rect.w) {
             int x = (int)((px - g_screen_rect.x) * 256.0f / g_screen_rect.w);
             int y = (int)((py - g_screen_rect.y) * 384.0f / g_screen_rect.h) - 192;
@@ -314,6 +435,14 @@ static void bw2_window_input(void)
         }
     }
     g_lit = in.buttons;
+    {
+        static int toggle_held;
+
+        if (on_toggle && !toggle_held) {
+            g_panel = !g_panel;
+        }
+        toggle_held = on_toggle;
+    }
     {
         static u32 held;
         static int touched;
@@ -357,6 +486,11 @@ static void bw2_window_input(void)
                        (unsigned long long)eidos_frame_count(&g_loop));
                 break;
             case 2:
+                g_one_wanted = !g_one_wanted;
+                g_panel = 0;
+                printf("--- menu: %s\n", g_one_wanted ? "tela unica" : "duas telas");
+                break;
+            case 3:
                 g_menu = 0;
                 break;
             default:
@@ -381,16 +515,208 @@ static void bw2_window_input(void)
     bw_input_set_host(&in);
 }
 
+/* The pad's backing colour (pad.c's BACK) made clear: over the world the
+ * buttons stand alone. */
+static void bw2_pad_clear_back(u8 *px, int n)
+{
+    int i;
+
+    for (i = 0; i < n; i++, px += 4) {
+        if (px[0] == 0x0B && px[1] == 0x0D && px[2] == 0x11) {
+            px[3] = 0;
+        }
+    }
+}
+
+static SDL_Texture *bw2_tex(SDL_Texture **t, int w, int h, SDL_ScaleMode mode, SDL_BlendMode blend)
+{
+    if (*t == NULL) {
+        *t = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, w, h);
+        if (*t != NULL) {
+            SDL_SetTextureScaleMode(*t, mode);
+            SDL_SetTextureBlendMode(*t, blend);
+        }
+    }
+    return *t;
+}
+
+/* The magenta of the 3D layer stand-in, after the 2D side's 6-bit stage. */
+static int bw2_is_sentinel(const u8 *p)
+{
+    return p[0] >= 248 && p[1] <= 6 && p[2] >= 248;
+}
+
+/*
+ * The world of the one-screen layout.  The main engine's screen is composed
+ * twice at DS size before its master brightness: over the 3D frame, and over
+ * a 3D layer of one colour.  Where the second shows that colour, nothing of
+ * the 2D covers the 3D, and the window shows the widened 3D there; elsewhere
+ * it shows the first (a 2D pixel blended over the 3D keeps its blend).  The
+ * 3D is drawn over the whole world rectangle, the 2D in the DS's rectangle
+ * at its middle, then the master brightness over both.  A scene whose main
+ * screen has no 3D layer, or whose 3D is on the lower screen, is the upper
+ * screen at the DS's shape in the middle.
+ */
+static void bw2_present_one(const u8 *f1, const u8 *f, u32 n)
+{
+    u32 dispcnt = bw_io_read32(0x04000000u);
+    u16 bright = bw_io_read16(0x0400006Cu);
+    int main_top = (bw_io_read16(0x04000304u) & 0x8000u) != 0;
+    int wide = f != NULL && main_top && (dispcnt & 0x108u) == 0x108u && ((dispcnt >> 16) & 3u) == 1u;
+    static u32 scale3d;
+    int i;
+
+    if (scale3d == 0u) {
+        const char *e = getenv("EIDOS_BW2_3D_SCALE");
+
+        scale3d = e != NULL ? (u32)atoi(e) : 2u;
+        scale3d = scale3d < 1u ? 1u : scale3d > 4u ? 4u : scale3d;
+        g_panel = getenv("EIDOS_BW2_PANEL") != NULL;
+    }
+    {
+        /* a phone that cannot keep 50 frames a second at this 3D size gets
+         * the next smaller one (never a larger one again) */
+        static u64 t0;
+        static u32 frames;
+        u64 now = SDL_GetTicks();
+
+        if (t0 == 0u) {
+            t0 = now;
+        }
+        if (++frames == 180u) {
+            if (now - t0 > 180u * 20u && scale3d > 1u && getenv("EIDOS_BW2_3D_SCALE") == NULL) {
+                scale3d--;
+                printf("tela unica: 3D em %ux (%llu ms em 180 quadros)\n", scale3d, (unsigned long long)(now - t0));
+            }
+            frames = 0;
+            t0 = now;
+        }
+    }
+    /* the next frame's 3D: drawn finer, and wider by the window's shape */
+    g3d_hw_set_scale(scale3d);
+    g3d_hw_set_view_scale((s32)(4096u * 256u / (u32)g_wide_px), 4096);
+    g_side = !wide;
+    if (!wide) {
+        SDL_RenderTexture(g_renderer, g_texture, &(SDL_FRect){ 0.0f, 0.0f, 256.0f, 192.0f }, &g_side_top);
+        SDL_RenderTexture(g_renderer, g_texture, &(SDL_FRect){ 0.0f, 192.0f, 256.0f, 192.0f }, &g_side_low);
+        return;
+    }
+    if (g_sentinel[3] == 0) {
+        for (i = 0; i < 256 * 192; i++) {
+            g_sentinel[i * 4 + 0] = 252;
+            g_sentinel[i * 4 + 1] = 0;
+            g_sentinel[i * 4 + 2] = 252;
+            g_sentinel[i * 4 + 3] = 255;
+        }
+    }
+    if (g2d_hw_main_graphics_dsmem(f1, g_with) != 0 || g2d_hw_main_graphics_dsmem(g_sentinel, g_sent) != 0) {
+        SDL_RenderTexture(g_renderer, g_texture, &(SDL_FRect){ 0.0f, 0.0f, 256.0f, 192.0f }, &g_ds_rect);
+        return;
+    }
+    for (i = 0; i < 256 * 192; i++) {
+        memcpy(g_over + i * 4, g_with + i * 4, 3);
+        g_over[i * 4 + 3] = bw2_is_sentinel(g_sent + i * 4) ? 0 : 255;
+    }
+    if (g_tex3d != NULL && g_tex3d_n != n) {
+        SDL_DestroyTexture(g_tex3d);
+        g_tex3d = NULL;
+    }
+    g_tex3d_n = n;
+    if (bw2_tex(&g_tex3d, 256 * (int)n, 192 * (int)n, SDL_SCALEMODE_LINEAR, SDL_BLENDMODE_NONE) != NULL) {
+        SDL_UpdateTexture(g_tex3d, NULL, f, 256 * (int)n * 4);
+        SDL_RenderTexture(g_renderer, g_tex3d, NULL, &g_world_rect);
+    }
+    if (bw2_tex(&g_tex2d, 256, 192, SDL_SCALEMODE_NEAREST, SDL_BLENDMODE_BLEND) != NULL) {
+        SDL_UpdateTexture(g_tex2d, NULL, g_over, 256 * 4);
+        SDL_RenderTexture(g_renderer, g_tex2d, NULL, &g_ds_rect);
+    }
+    /* MASTER_BRIGHT: mode 1 toward white, 2 toward black, by 0..16 */
+    if ((bright >> 14) == 1u || (bright >> 14) == 2u) {
+        u32 k = bright & 0x1Fu;
+        u8 c = (bright >> 14) == 1u ? 255 : 0;
+
+        k = k > 16u ? 16u : k;
+        SDL_SetRenderDrawBlendMode(g_renderer, SDL_BLENDMODE_BLEND);
+        SDL_SetRenderDrawColor(g_renderer, c, c, c, (u8)(k * 255u / 16u));
+        SDL_RenderFillRect(g_renderer, &g_world_rect);
+        SDL_SetRenderDrawBlendMode(g_renderer, SDL_BLENDMODE_NONE);
+    }
+}
+
+/* The lower screen's panel (when it is up) and the button that brings it. */
+static void bw2_present_panel(void)
+{
+    static u8 icon[32 * 32 * 4];
+    static int drawn = -1;
+
+    if (g_side) {
+        return;
+    }
+    if (g_panel && !g_menu && bw2_tex(&g_texlow, 256, 192, SDL_SCALEMODE_NEAREST, SDL_BLENDMODE_NONE) != NULL) {
+        SDL_FRect frame = { g_panel_rect.x - 3.0f, g_panel_rect.y - 3.0f, g_panel_rect.w + 6.0f,
+                            g_panel_rect.h + 6.0f };
+
+        SDL_UpdateTexture(g_texlow, NULL, g_screens + 256 * 192 * 4, 256 * 4);
+        SDL_SetRenderDrawColor(g_renderer, 0xF4, 0xF5, 0xF8, 255);
+        SDL_RenderFillRect(g_renderer, &frame);
+        SDL_RenderTexture(g_renderer, g_texlow, NULL, &g_panel_rect);
+    }
+    if (bw2_tex(&g_tex_toggle, 32, 32, SDL_SCALEMODE_LINEAR, SDL_BLENDMODE_BLEND) == NULL) {
+        return;
+    }
+    if (drawn != g_panel) {
+        int x, y;
+
+        /* a round dark button with the two screens on it, the lower one
+         * lit while its panel is up */
+        for (y = 0; y < 32; y++) {
+            for (x = 0; x < 32; x++) {
+                u8 *p = icon + (y * 32 + x) * 4;
+                float dx = (float)x - 15.5f, dy = (float)y - 15.5f, r = dx * dx + dy * dy;
+                int screen1 = x >= 9 && x <= 22 && y >= 6 && y <= 14;
+                int screen2 = x >= 9 && x <= 22 && y >= 17 && y <= 25;
+
+                p[0] = p[1] = p[2] = 0x1A;
+                p[3] = r <= 15.5f * 15.5f ? 210 : 0;
+                if (screen1 || screen2) {
+                    int lit = screen2 && g_panel;
+
+                    p[0] = lit ? 0x4F : 0xF4;
+                    p[1] = lit ? 0xC3 : 0xF5;
+                    p[2] = lit ? 0xF7 : 0xF8;
+                    p[3] = 255;
+                }
+            }
+        }
+        SDL_UpdateTexture(g_tex_toggle, NULL, icon, 32 * 4);
+        drawn = g_panel;
+    }
+    SDL_RenderTexture(g_renderer, g_tex_toggle, NULL, &g_toggle_rect);
+}
+
 /* The two screens composed from the DS's registers and memory, shown. */
 static void bw2_window_present(void)
 {
     u64 now;
 
-    g2d_hw_render_dsmem(g3d_hw_frame(), g_screens, g_screens + 256 * 192 * 4, g_unsupported);
+    const u8 *f = g3d_hw_frame();
+    u32 n = g3d_hw_frame_scale();
+
+    /* the 2D side and the capture take the 3D at DS size */
+    if (f != NULL && n > 1u) {
+        g2d_hw_box_downsample(f, n, g_f1);
+    }
+    g2d_hw_render_dsmem(f != NULL && n > 1u ? g_f1 : f, g_screens, g_screens + 256 * 192 * 4, g_unsupported);
     SDL_UpdateTexture(g_texture, NULL, g_screens, 256 * 4);
     SDL_SetRenderDrawColor(g_renderer, 0, 0, 0, 255);
     SDL_RenderClear(g_renderer);
-    SDL_RenderTexture(g_renderer, g_texture, NULL, &g_screen_rect);
+    if (g_one) {
+        bw2_present_one(f != NULL && n > 1u ? g_f1 : f, f, n);
+    } else {
+        g3d_hw_set_scale(1u);
+        g3d_hw_set_view_scale(4096, 4096);
+        SDL_RenderTexture(g_renderer, g_texture, NULL, &g_screen_rect);
+    }
     {
         int k;
 
@@ -400,26 +726,39 @@ static void bw2_window_present(void)
             SDL_Rect area = { 0, 0, pw, p->h * BW2_PAD_K };
             SDL_FRect src = { 0.0f, 0.0f, (float)pw, (float)(p->h * BW2_PAD_K) };
 
-            if (g_lit != p->drawn || p->h != p->drawn_h || g_status_gen != p->drawn_gen) {
+            if (g_lit != p->drawn || p->h != p->drawn_h || g_status_gen != p->drawn_gen || g_one != p->drawn_one) {
                 bw2_pad_draw(p->part, p->px, p->h, g_lit, g_status_left, g_status_right);
+                if (g_one) {
+                    bw2_pad_clear_back(p->px, pw * p->h * BW2_PAD_K);
+                }
+                p->drawn_one = g_one;
                 SDL_UpdateTexture(p->tex, &area, p->px, pw * 4);
                 p->drawn = g_lit;
                 p->drawn_h = p->h;
                 p->drawn_gen = g_status_gen;
             }
+            SDL_SetTextureAlphaMod(p->tex, g_one ? 200 : 255);
             SDL_RenderTexture(g_renderer, p->tex, &src, &p->rect);
         }
+    }
+    if (g_one) {
+        bw2_present_panel();
     }
     if (g_menu) {
         static const char *const title = "MENU DE DEPURACAO";
         const char *items[BW2_MENU_ITEMS] = {
-            "SALVAR LOG E TELA", NULL, "FECHAR",
+            "SALVAR LOG E TELA", NULL, NULL, "FECHAR",
         };
-        int state = g_menu_sel | (g_rec << 4);
+        int state = g_menu_sel | (g_rec << 4) | (g_one_wanted << 5);
         SDL_FRect lower = { g_screen_rect.x, g_screen_rect.y + g_screen_rect.h / 2.0f,
                             g_screen_rect.w, g_screen_rect.h / 2.0f };
 
+        if (g_one) {
+            lower = g_side ? g_side_low : g_panel_rect;
+        }
+
         items[1] = g_rec ? "GRAVAR: LIGADO" : "GRAVAR: DESLIGADO";
+        items[2] = g_one_wanted ? "TELA: UNICA" : "TELA: DUAS";
         if (g_menu_tex == NULL) {
             g_menu_tex = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_RGBA32,
                                            SDL_TEXTUREACCESS_STREAMING, 256, 192);
@@ -435,6 +774,23 @@ static void bw2_window_present(void)
                 g_menu_drawn = state;
             }
             SDL_RenderTexture(g_renderer, g_menu_tex, NULL, &lower);
+        }
+    }
+    {
+        /* EIDOS_BW2_WINSHOT=<file> with EIDOS_BW2_SHOT_EVERY=<n>: the window
+         * as shown, every n frames, as <file>.<frame>.bmp */
+        const char *ws = getenv("EIDOS_BW2_WINSHOT"), *ev = getenv("EIDOS_BW2_SHOT_EVERY");
+        u64 fr = eidos_frame_count(&g_loop);
+
+        if (ws != NULL && ev != NULL && atol(ev) > 0 && fr % (u64)atol(ev) == 0u) {
+            SDL_Surface *sf = SDL_RenderReadPixels(g_renderer, NULL);
+            char path[1100];
+
+            snprintf(path, sizeof path, "%s.%06llu.bmp", ws, (unsigned long long)fr);
+            if (sf != NULL) {
+                SDL_SaveBMP(sf, path);
+                SDL_DestroySurface(sf);
+            }
         }
     }
     SDL_RenderPresent(g_renderer);

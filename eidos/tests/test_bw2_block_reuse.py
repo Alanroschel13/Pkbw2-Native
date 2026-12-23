@@ -58,6 +58,22 @@ int main(void) {
         for (i = 0; i < 200; i++) bw_block_free(m[i]);
         for (i = 0; i < 200; i++) assert(bw_block_alloc((u32)(64 + 32 * i), 4) == m[i]);
     }
+    /* at most 16 MiB stays kept (ASan's quarantine keeps a released block
+     * from coming back by chance) */
+    {
+        static void *m[80];
+        const u32 sz = 240u * 1024u;
+        int i, back = 0;
+        for (i = 0; i < 80; i++) m[i] = bw_block_alloc(sz + 64u * (u32)i, 4);
+        for (i = 0; i < 80; i++) bw_block_free(m[i]);
+        for (i = 0; i < 80; i++) {
+            void *again = bw_block_alloc(sz + 64u * (u32)i, 4);
+            back += again == m[i];
+            m[i] = again;
+        }
+        assert(back > 0 && (u32)back * sz <= 16u * 1024u * 1024u);
+        for (i = 0; i < 80; i++) bw_block_free(m[i]);
+    }
     /* a large block goes back to the host */
     a = bw_block_alloc(1024u * 1024u, 4);
     bw_block_free(a);
