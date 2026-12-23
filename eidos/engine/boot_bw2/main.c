@@ -1240,6 +1240,13 @@ static void bw2_screen_gpu3d(const G3dSnapshot *snap, const u8 *main, int zero_o
             o[3] = p[0] == 255 && p[1] == 255 && p[2] == 255 ? 0 : 255;
         }
     }
+#ifdef EIDOS_BW2_UI
+    /* the interface draws the game's 2D itself (its text boxes, its
+     * menus): the world shows the 3D alone, as the eidos presenter does */
+    if (g_ui_on && g_uiv.mode == EIDOS_VIEW_WORLD && g_uiv.hide_2d) {
+        return;
+    }
+#endif
     bw2_img_set(&g_img2d, g_over, 256, 192, 0);
     bw2_img_draw(&g_img2d, r2);
 }
@@ -1558,6 +1565,24 @@ static void bw2_window_present(void)
         in.touch_stick = g_stick_on;
         in.touch_stick_dx = g_stick_dx;
         in.touch_stick_dy = g_stick_dy;
+        {
+            /* the OBJ layers a recipe asked for last frame (the X menu's
+             * icons are cut from them), as engine/boot/render.c gives them */
+            static u8 *objs[2];
+            int want = eidos_ui_objs_wanted(), i;
+
+            for (i = 0; i < 2; i++) {
+                if ((want & (1 << i)) == 0) {
+                    continue;
+                }
+                if (objs[i] == NULL) {
+                    objs[i] = (u8 *)calloc(1, (size_t)256 * 192 * 4);
+                }
+                if (objs[i] != NULL && g2d_hw_objs_dsmem(i, objs[i]) == 0) {
+                    in.objs_rgba[i] = objs[i];
+                }
+            }
+        }
         eidos_ui_frame(&in, &g_uiv, &g_uic);
         g_tc_n = eidos_ui_touch_controls(g_tc, BW2_TC_MAX);
     }

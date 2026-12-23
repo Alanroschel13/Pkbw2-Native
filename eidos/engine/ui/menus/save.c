@@ -49,6 +49,16 @@ enum {
     RS_WAIT_KEY = 15, RS_WAIT_TIMEOUT = 16, RS_CANCEL = 17
 };
 
+#ifdef EIDOS_FAMILY_BW2
+/* Black 2 (pokebw2 src/app/report): the report subscreen is overlay 87,
+ * EventSaveWork keeps ReportWork at 0x1C; the rest has Black's layout */
+#define SAVE_OVERLAY    87
+#define SAVE_RES        0x1C
+#else
+#define SAVE_OVERLAY    34
+#define SAVE_RES        0x18
+#endif
+
 typedef struct SaveInfo {
     void *rew;              /* the report event's work                      */
     int   state;
@@ -76,7 +86,7 @@ static int save_read(SaveInfo *s)
         return 0;
     }
     sub = rdp(fm, 0x24);
-    if (sub == NULL || rd32(sub, 0x00) != 7u || !bw_overlay_is_loaded(34)) {
+    if (sub == NULL || rd32(sub, 0x00) != 7u || !bw_overlay_is_loaded(SAVE_OVERLAY)) {
         return 0;
     }
     rew = rdp(ev, 0x0C);
@@ -129,7 +139,7 @@ static void event_message(const SaveInfo *s, char *out, int max)
     if (s->state >= RS_CANCEL || STRBUF_ToChars == NULL) {
         return;
     }
-    res = rdp(s->rew, 0x18);
+    res = rdp(s->rew, SAVE_RES);
     if (res != NULL && rdp(res, 0x18) != NULL) {
         u16 chars[256];
 
@@ -303,7 +313,7 @@ static void save_run(EidosUiCtx *c, EidosUiView *view, const EidosUiFrame *in)
     if (!msgmode) {
         const char *ch[2];
         u8 cur = 0;
-        void *res = rdp(s.rew, 0x18);
+        void *res = rdp(s.rew, SAVE_RES);
         void *menu = res != NULL ? rdp(res, 0x40) : NULL;
 
         ch[0] = ui_game_text(2, 168, 8);
@@ -414,7 +424,7 @@ static void save_run(EidosUiCtx *c, EidosUiView *view, const EidosUiFrame *in)
         /* A decides the game's cursor; after a touch the cursor is hidden
          * and the first A only brings it back, so the answer is tapped */
         if (st_yes_no) {
-            void *res = rdp(s.rew, 0x18);
+            void *res = rdp(s.rew, SAVE_RES);
             void *menu = res != NULL ? rdp(res, 0x40) : NULL;
             u8 cur = (menu != NULL && APP_TASKMENU_GetCursorPos != NULL) ? APP_TASKMENU_GetCursorPos(menu) : 0;
 
