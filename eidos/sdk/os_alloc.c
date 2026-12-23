@@ -120,10 +120,13 @@ void bw_aligned_free(void *p)
  *
  * So the last block freed of each size is kept, and the next request of that
  * size and alignment takes it back: the DS heap's answer for a free followed
- * by the same request.  One block per slot; one freed of a different size in
- * the same slot, or a larger one than BW_REUSE_MAX, goes back to malloc. */
+ * by the same request.  One block per size and alignment, found by open
+ * addressing; a block larger than BW_REUSE_MAX, or past BW_REUSE_TOTAL kept,
+ * goes back to malloc, and so does everything kept when malloc runs out. */
 #define BW_REUSE_SLOTS 256u
 #define BW_REUSE_MAX   (256u * 1024u)
+#define BW_REUSE_PROBE 32u
+#define BW_REUSE_TOTAL (16u * 1024u * 1024u)   /* the most the table keeps */
 
 typedef struct BwReuse {
     void *block;
@@ -131,13 +134,50 @@ typedef struct BwReuse {
 } BwReuse;
 
 static BwReuse g_reuse[BW_REUSE_SLOTS];
+static u32 g_reuse_bytes;
 
-static BwReuse *bw_reuse_slot(u32 size, u32 align)
+/* the first slot a size and alignment look in (open addressing: the next
+ * BW_REUSE_PROBE - 1 follow); the high bits of the product, which every bit
+ * of the size reaches */
+static u32 bw_reuse_home(u32 size, u32 align)
 {
-    return &g_reuse[(size * 2654435761u ^ align) % BW_REUSE_SLOTS];
+    return (((size * 2654435761u) >> 24) ^ (align * 37u)) % BW_REUSE_SLOTS;
+}
+
+/* the slot keeping a block of this size and alignment, or NULL */
+static BwReuse *bw_reuse_find(u32 size, u32 align)
+{
+    u32 h = bw_reuse_home(size, align), i;
+
+    for (i = 0; i < BW_REUSE_PROBE; i++) {
+        BwReuse *r = &g_reuse[(h + i) % BW_REUSE_SLOTS];
+
+        if (r->block != NULL && r->size == size && r->align == align) {
+            return r;
+        }
+    }
+    return NULL;
 }
 
 static void bw_block_release(void *block);
+
+/* every kept block back to the host (malloc ran out) */
+static int bw_reuse_drain(void)
+{
+    u32 i;
+    int any = 0;
+
+    for (i = 0; i < BW_REUSE_SLOTS; i++) {
+        if (g_reuse[i].block != NULL) {
+            bw_block_release(g_reuse[i].block);
+            g_reuse[i].block = NULL;
+            any = 1;
+        }
+    }
+    g_reuse_bytes = 0;
+    return any;
+}
+
 #endif
 
 void *bw_block_alloc(u32 size, u32 align)
@@ -155,11 +195,12 @@ void *bw_block_alloc(u32 size, u32 align)
     }
 #if defined(EIDOS_FAMILY_BW2)
     {
-        BwReuse *r = bw_reuse_slot(size, align);
+        BwReuse *r = bw_reuse_find(size, align);
 
-        if (r->block != NULL && r->size == size && r->align == align) {
+        if (r != NULL) {
             block = (unsigned char *)r->block;
             r->block = NULL;
+            g_reuse_bytes -= size;
             return block;
         }
     }
@@ -167,6 +208,12 @@ void *bw_block_alloc(u32 size, u32 align)
 
     base = (unsigned char *)malloc((size_t)BW_BLOCK_GUARD + (size_t)align
                                    + (size_t)BW_BLOCK_HEADER + (size_t)size);
+#if defined(EIDOS_FAMILY_BW2)
+    if (base == NULL && bw_reuse_drain()) {
+        base = (unsigned char *)malloc((size_t)BW_BLOCK_GUARD + (size_t)align
+                                       + (size_t)BW_BLOCK_HEADER + (size_t)size);
+    }
+#endif
     if (base == NULL) {
         return NULL;
     }
@@ -216,17 +263,36 @@ void bw_block_free(void *block)
     size = bw_block_size(block);
     memcpy(&align, (unsigned char *)block - sizeof(unsigned char *) - 2u * sizeof(u32), sizeof(u32));
     if (size <= BW_REUSE_MAX) {
-        r = bw_reuse_slot(size, align);
-        if (r->block == block) {
+        u32 h = bw_reuse_home(size, align), i;
+
+        r = bw_reuse_find(size, align);
+        if (r != NULL && r->block == block) {
             return;                 /* freed twice: it is kept already */
         }
-        if (r->block != NULL) {
-            bw_block_release(r->block);
+        if (r == NULL) {
+            /* an empty slot along the probe, else the home slot's block goes */
+            for (i = 0; i < BW_REUSE_PROBE && r == NULL; i++) {
+                if (g_reuse[(h + i) % BW_REUSE_SLOTS].block == NULL) {
+                    r = &g_reuse[(h + i) % BW_REUSE_SLOTS];
+                }
+            }
+            if (r == NULL) {
+                r = &g_reuse[h];
+            }
         }
-        r->block = block;
-        r->size = size;
-        r->align = align;
-        return;
+        if (r->block != NULL) {
+            /* the one kept before (this size, or the slot's) goes back */
+            g_reuse_bytes -= r->size;
+            bw_block_release(r->block);
+            r->block = NULL;
+        }
+        if (g_reuse_bytes + size <= BW_REUSE_TOTAL) {
+            r->block = block;
+            r->size = size;
+            r->align = align;
+            g_reuse_bytes += size;
+            return;
+        }
     }
     bw_block_release(block);
 }
