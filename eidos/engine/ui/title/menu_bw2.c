@@ -202,8 +202,110 @@ static void sm2_run(EidosUiCtx *c, EidosUiView *view, const EidosUiFrame *in)
 
 static const EidosUiRecipe recipe_menu_bw2 = { "title menu (Black 2)", sm2_match, sm2_run, sm2_reset, 0 };
 
-const EidosUiRecipe *const ui_recipes_title_bw2[] = { &recipe_menu_bw2 };
-const u32 ui_recipes_title_bw2_count = 1;
+/*
+ * Black 2's title (overlay 162, title.c) in the eidos look: Kyurem's 3D
+ * scene fills the window, widened; the game's logo (the same data the title
+ * puts on its other screen, a/0/2/6) is drawn at the top left; PRESS START
+ * at the foot.  A tap or a click is START.
+ */
+extern int bw2_title_info(int *out) TT_WEAK;
+
+#define T2_STATE_FADE_IN 2
+#define T2_STATE_RUN     3
+#define T2_STATE_FREE    7
+#define T2_LAYERS_HIDDEN 1
+
+static int g_t2_seen, g_t2_started;
+
+static int t2_read(int *info)
+{
+    memset(info, 0, sizeof(int) * 4);
+    return bw2_title_info != NULL && bw_overlay_is_loaded != NULL && bw_overlay_is_loaded(162)
+           && bw2_title_info(info) && info[0] >= T2_STATE_FADE_IN && info[0] < T2_STATE_FREE;
+}
+
+int title_bw2_up(void)
+{
+    int info[4];
+
+    return t2_read(info);
+}
+
+static int t2_match(void)
+{
+    return title_bw2_up();
+}
+
+static void t2_reset(void)
+{
+    g_t2_seen = 0;
+    g_t2_started = 0;
+}
+
+static void t2_run(EidosUiCtx *c, EidosUiView *view, const EidosUiFrame *in)
+{
+    int W = c->canvas->w, H = c->canvas->h, m, lw, info[4], on;
+    static const char *const hints[] = { "START", "Start" };
+    static const u32 keys[] = { BW_KEY_START };
+    EidosUiRect all;
+
+    (void)t2_read(info);
+    view->mode = EIDOS_VIEW_WORLD;
+    view->follow_3d = 1;            /* the title moves its 3D between the screens */
+    view->zoom = 1.0f;
+    view->hide_2d = 1;
+    view->edge_fill = 1;            /* its 3D goes through the display capture */
+    g_t2_seen++;
+
+    /* the logo, as the game's screen shows it: not while the attract view
+     * has hidden it, eased in over the title's fade in */
+    title_logo_load();
+    if (info[1] != T2_LAYERS_HIDDEN && info[0] <= T2_STATE_RUN + 1) {
+        int a = info[0] == T2_STATE_FADE_IN ? ui_clamp(g_t2_seen * 8, 0, 255) : 255;
+
+        m = ui_clamp(W / 28, 6, 22);
+        lw = ui_clamp(W * 30 / 100, 100, 200);
+        title_logo_draw(c, m, m, lw, a);
+    }
+
+    if ((eidos_ui_keys_pressed() & (BW_KEY_START | BW_KEY_A)) != 0u) {
+        g_t2_started = 1;
+    }
+    /* PRESS START: on 64 frames, off 32, steady once pressed */
+    on = g_t2_started || info[0] != T2_STATE_RUN || (in->frame % 96u) < 64u;
+    if (on && info[0] <= T2_STATE_RUN + 1) {
+        const char *s = ui_tr("PRESS START");
+        int tw = ui_text_w(s, UI_FONT_LARGE), pw = tw + 36, ph = 26, bx;
+        int px = (W - pw) / 2, y = H - 17 - ph - ui_clamp(H / 10, 8, 30);
+
+        ui_panel(c, px, y, pw, ph, CUT_DEF, 5, UI_BODY, UI_EDGE2, 215);
+        for (bx = 3; bx < 5; bx++) {
+            int top = 9 - bx > 3 ? 9 - bx : 3;
+
+            ui_fill(c, px + bx, y + top, 1, ph - 3 - top, UI_CYAN, 255);
+        }
+        ui_text(c, px + (pw - tw) / 2, y + ui_text_y(ph, UI_FONT_LARGE), s, UI_WHITE, UI_EDGE, UI_FONT_LARGE, 1);
+    }
+    ui_text(c, 6, H - ui_bar_h(c) - 11, ui_tr("Developed by GAME FREAK inc."), UI_RAW(0x303038u),
+            (s32)UI_RAW(0xF4F4F4u), UI_FONT_SMALL, 1);
+
+    /* a click anywhere is START */
+    all.x = 0;
+    all.y = 0;
+    all.w = W;
+    all.h = H - ui_bar_h(c);
+    if ((eidos_ui_hit(all) & EIDOS_UI_CLICK) && info[0] == T2_STATE_RUN) {
+        eidos_ui_press(BW_KEY_START, 2);
+        g_t2_started = 1;
+    }
+    ui_fill(c, 0, H - ui_bar_h(c), W, ui_bar_h(c), UI_BODY2, 255);
+    ui_hints(c, H - ui_bar_h(c), W, hints, 1, keys);
+}
+
+static const EidosUiRecipe recipe_title_bw2 = { "title (Black 2)", t2_match, t2_run, t2_reset, 0 };
+
+const EidosUiRecipe *const ui_recipes_title_bw2[] = { &recipe_title_bw2, &recipe_menu_bw2 };
+const u32 ui_recipes_title_bw2_count = 2;
 
 #else
 typedef int eidos_title_menu_bw2_unused;

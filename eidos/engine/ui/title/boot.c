@@ -14,10 +14,16 @@ extern int bw_overlay_is_loaded(u32 id) TT_WEAK;
  * title run before any field map, the title and start menu in overlay 162,
  * the professor's intro in 294, the name entry in 280.  Black 2 keeps its
  * proc manager to itself, so the scene is told by what is loaded. */
+int title_bw2_up(void);
+
 static int bw2_boot_scene(void)
 {
     void *gs = ui_game_system();
     static int field_seen;
+
+    if (title_bw2_up()) {
+        return 0;                       /* the title has its own recipe     */
+    }
 
     if (gs != NULL && *(u32 *)((u8 *)gs + 0x20) != 0u) {
         field_seen = 1;

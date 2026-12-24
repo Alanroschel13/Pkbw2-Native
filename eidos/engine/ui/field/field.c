@@ -70,6 +70,27 @@ int field_now(FieldNow *f)
 extern u16 Field_GetPlayerStateZoneID(void *field) WEAK;
 #endif
 
+#ifdef EIDOS_FAMILY_BW2
+/* Black 2's rooms (a Pokemon Center, a house, a gate) are drawn for the
+ * DS's own frame: widened, their outer walls and the floors above show at
+ * the sides.  A zone the player cannot fly from is a room or a cave
+ * (GetZoneFlagsEnableFlyFrom, the zone header's flag); it is shown in the
+ * DS screen's rectangle, black at the sides, as eidos shows Black's rooms. */
+extern int GetZoneFlagsEnableFlyFrom(u16 zoneId) __attribute__((weak));
+int eidos_ui_field_zone(void);
+
+static int field_zone_indoor(void)
+{
+    int zone;
+
+    if (GetZoneFlagsEnableFlyFrom == NULL) {
+        return 0;
+    }
+    zone = eidos_ui_field_zone();
+    return zone >= 0 && zone < 0xFFFF && !GetZoneFlagsEnableFlyFrom((u16)zone);
+}
+#endif
+
 int eidos_ui_field_zone(void)
 {
     FieldNow f;
@@ -415,8 +436,21 @@ int field_text(EidosUiCtx *c, const FieldNow *f)
 
         if (hide != 0) {
             s_last_hide = hide;
+#ifdef EIDOS_FAMILY_BW2
+            /* Black 2 closes the talk window between two lines of a
+             * script and opens the next some frames later, its blank
+             * frame left on BG1 meanwhile: while the script runs the
+             * game's window stays hidden (no white box flashes) */
+            s_hide_hold = 90;
+#else
             s_hide_hold = 2;
+#endif
         } else if (s_hide_hold > 0) {
+#ifdef EIDOS_FAMILY_BW2
+            if (GAMESYSTEM_IsEventActive == NULL || !GAMESYSTEM_IsEventActive(f->gs)) {
+                s_hide_hold = s_hide_hold > 2 ? 2 : s_hide_hold;
+            }
+#endif
             hide = s_last_hide;
             s_hide_hold--;
         }
@@ -674,6 +708,9 @@ void field_run(EidosUiCtx *c, EidosUiView *view, const EidosUiFrame *in)
     view->hide_2d = capture_bg_shown();
     view->cap_mix = capture_mix();
     view->stretch = encounter_effect() && !g3d_hw_wide_capture();
+#ifdef EIDOS_FAMILY_BW2
+    view->ds_only = field_zone_indoor();
+#endif
 
     /* While an event runs, the bar slides up out of the way and comes back
      * after.  It stays through the game's place-name banner: its own name

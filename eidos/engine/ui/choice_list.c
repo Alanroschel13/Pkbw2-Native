@@ -129,8 +129,14 @@ int ui_choice_list(EidosUiCtx *c, const EidosUiFrame *in, void *list_p, const vo
         g_target = -1;
         return 0;
     }
+#if defined(EIDOS_BW2_UI)
+    /* Black 2's BmpMenuListHeader: count +0x0C, maxShown +0x0E */
+    count = rd16(list, 0x0C);
+    rows = rd16(list, 0x0E);
+#else
     count = rd16(list, 0x10);
     rows = rd16(list, 0x12);
+#endif
     if (count < 1 || count > CHOICE_MAX || rows < 1) {
         g_target = -1;
         return 0;

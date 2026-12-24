@@ -140,6 +140,7 @@ enum { BW2_LAYOUT_STACK, BW2_LAYOUT_SIDE, BW2_LAYOUT_ONE, BW2_LAYOUTS };
 static int g_layout = -1;
 static int g_one;                       /* the layout in force this frame */
 static int g_panel;                     /* the lower screen shown as a panel */
+static int g_world_ds;                  /* the world in the DS's own frame (a room) */
 static int g_wide_px = 256;             /* the widened view's width in DS pixels */
 static SDL_FRect g_world_rect, g_ds_rect, g_panel_rect, g_toggle_rect;
 static int g_side;                      /* this frame: the two screens side by side */
@@ -1626,7 +1627,17 @@ static void bw2_window_present(void)
     }
     /* the next frame's 3D: wider by the window's shape in the one-screen
      * world, the DS's own view otherwise */
-    g3d_hw_set_view_scale(wide ? (s32)(4096u * 256u / (u32)g_wide_px) : 4096, 4096);
+    {
+        int ds_frame = 0;
+
+#ifdef EIDOS_BW2_UI
+        /* a scene drawn for the DS's own frame (a room): not widened, the
+         * DS's rectangle in the middle, black at the sides */
+        ds_frame = g_ui_on && g_uiv.ds_only;
+#endif
+        g_world_ds = wide && ds_frame;
+        g3d_hw_set_view_scale(wide && !ds_frame ? (s32)(4096u * 256u / (u32)g_wide_px) : 4096, 4096);
+    }
     if (g_gl == NULL || !eidos_gl_has3d(g_gl)) {
         static u32 scale3d;
 
@@ -1642,7 +1653,12 @@ static void bw2_window_present(void)
     if (held) {
         /* (drawn below, with the interface) */
     } else if (wide) {
-        if (gpu3d) {
+        if (gpu3d && g_world_ds) {
+            SDL_FRect all = { 0.0f, 0.0f, (float)g_px_w / g_px_k, (float)g_px_h / g_px_k };
+
+            bw2_fill(0, 0, 0, 255, &all);
+            bw2_screen_gpu3d(snap, g_screens, zero_ok, behind_ok, &g_ds_rect, &g_ds_rect);
+        } else if (gpu3d) {
             bw2_screen_gpu3d(snap, g_screens, zero_ok, behind_ok, &g_world_rect, &g_ds_rect);
         } else {
             bw2_world_cpu3d(f, n);
@@ -1677,6 +1693,34 @@ static void bw2_window_present(void)
             eidos_gl_view_draw(g_gl, g_gl3d, 0, x, y, w, h, 1, NULL);
             if (g_uiv.blur) {
                 bw2_fill(8, 6, 14, 150, &all);
+            }
+        } else if (g_uiv.edge_fill && g_world_rect.h > 0.0f) {
+            /* the screen at the window's height, its edge columns carried
+             * out to the sides (the title's flames go on), no black bars */
+            static Bw2Img wide_img;
+            static u8 *wide_px;
+            const u8 *src = g_uiv.world_screen == 0 ? g_screens : g_screens + 256 * 192 * 4;
+            int ww = (int)(192.0f * g_world_rect.w / g_world_rect.h + 0.5f), pad, x, y;
+
+            ww = ww < 256 ? 256 : ww > 640 ? 640 : ww;
+            pad = (ww - 256) / 2;
+            if (wide_px == NULL) {
+                wide_px = (u8 *)malloc((size_t)640 * 192 * 4);
+            }
+            if (wide_px != NULL) {
+                for (y = 0; y < 192; y++) {
+                    u8 *row = wide_px + (size_t)y * (size_t)ww * 4;
+                    const u8 *sr = src + (size_t)y * 256 * 4;
+
+                    for (x = 0; x < ww; x++) {
+                        int sx = x - pad;
+
+                        sx = sx < 0 ? 0 : sx > 255 ? 255 : sx;
+                        memcpy(row + (size_t)x * 4, sr + (size_t)sx * 4, 4);
+                    }
+                }
+                bw2_img_set(&wide_img, wide_px, ww, 192, 0);
+                bw2_img_draw(&wide_img, &g_world_rect);
             }
         } else {
             bw2_img_draw(g_uiv.world_screen == 0 ? &g_img_top : &g_img_low, &g_ds_rect);
