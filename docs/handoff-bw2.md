@@ -183,3 +183,48 @@ Onde está no código:
 - Posições em `bw2_layout`, tabela `g_hud`.
 - Toque em `bw2_window_input`.
 - `EIDOS_BW2_PADS=1` começa com o controle completo.
+
+## Telas do eidos e história testadas com a ROM (dezembro de 2026)
+
+Telas que já usam o visual do eidos no White 2, todas testadas com a ROM:
+
+- Tela inicial e menu de continuar (overlay 162).
+- Menu X.
+- Equipe (165) e resumo (207), com as 4 páginas sobre o campo desfocado.
+- Bolsa (142).
+- Entrada de nome (280).
+- Salvar.
+- Loja / Poké Mart (36). A receita do BW1 lê o `ShopScriptWork` pelo leitor
+  `engine/boot_bw2/unit_exports/src_field_script_script_command_shop.inc`.
+- Batalha (167/168): selvagem, captura e subida de nível.
+
+Telas que funcionam mas ainda mostram as duas telas do DS lado a lado (o modo
+padrão do eidos para telas sem receita):
+
+- Pokédex (299).
+- Cartão de treinador.
+- Opções.
+- PC / caixas.
+
+Trecho da história percorrido sem travar:
+
+1. Aspertia: Centro Pokémon, evento da mãe e da irmã.
+2. Portaria (Potion do guarda).
+3. Rota 19: demonstração de captura da Bianca, batalhas selvagens.
+4. Floccesy: evento do Alder.
+
+Correções feitas nesse caminho:
+
+- **Divisão por zero:** segue o DS (resultado é o dividendo), em `sdk/bw2/game_off.c`.
+- **Zona do topo e do log:** lê a zona do jogador
+  (`Field_GetPlayerStateZoneID`), não `Field.zoneId`, que não muda ao cruzar
+  uma borda sem portaria.
+- **EXP do próximo nível:** `POKE_TOOL_GetExpForLevel` e
+  `POKE_TOOL_GetLevelMinExp` chamam `PML_UtilGetPkmLvExp` e
+  `getExpForPkm_Wrapper` (`engine/boot_bw2/ui_bridge.c`).
+
+Para planejar caminhos em testes sem tela: a matriz de mapas fica em
+`a/0/0/9`, com o arquivo 0 sendo o mundo. Cada bloco tem 32×32 casas e indica
+a zona. A colisão vem dos arquivos de bloco em `a/0/0/8` (cabeçalho `WB` ou
+`GC`, seção de terreno com `u16 w,h` e casas de 8 bytes). No tipo da casa, o
+bit 16 é colisão e o bit 18 é grama.
