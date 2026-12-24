@@ -23,12 +23,14 @@ Blob *bmap_ground_set(Ctx *c, unsigned texset)
     return &c->tsets[c->ntsets++];
 }
 
+#ifndef EIDOS_FAMILY_BW2
 static unsigned building_member(unsigned area, unsigned count)
 {
     unsigned m = area >= 0xD2u ? area - 0xD2u : area >= 2u ? (area - 2u) / 4u : 0u;
 
     return m < count ? m : 0u;
 }
+#endif
 
 Area *bmap_area_get(Ctx *c, unsigned area)
 {
@@ -73,7 +75,18 @@ Area *bmap_area_get(Ctx *c, unsigned area)
     if (s == NULL) {
         return a;
     }
+#ifdef EIDOS_FAMILY_BW2
+    {
+        /* Black 2's area record names its prop bundle (AreaData.propBundleId, +0) */
+        unsigned index = (area >= 2u && area < AREA_SEASON_END) ? area + (unsigned)(c->season & 3) : area;
+        Buf f = bb_of(&c->area_file);
+
+        member = index < AREA_RECORDS && (size_t)(index + 1u) * 10u <= f.n ? rd16(f, index * 10u) : 0u;
+        member = member < s->f.count ? member : 0u;
+    }
+#else
     member = building_member(area, s->f.count);
+#endif
     if (bmap_arc_load(c, arc, member, &a->bfile) != 0) {
         return a;
     }

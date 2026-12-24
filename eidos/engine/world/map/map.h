@@ -28,7 +28,18 @@
 #define NEAR_REACH  640.0f   /* cells beyond this are far (BmapDraw.far, no ground index) */
 #define MAX_STEP    64.0f    /* ground higher than this above the lowest is a roof */
 #define NO_CHUNK    0xFFFFFFFFu
+#ifdef EIDOS_FAMILY_BW2
+/* Black 2 and White 2: 0x199 area records, seasons for areas 2..0x119
+ * (AreaData_HasSeasons), the zone fog table in member 29 of its archive */
+#define AREA_RECORDS 0x199
+#define AREA_SEASON_END 0x11Au
+#define FOG_TABLE_MEMBER 29u
+#else
 #define AREA_RECORDS 282
+#define AREA_SEASON_END 0xD2u
+#define FOG_TABLE_MEMBER 13u
+#endif
+const char *bmap_arc_path(const char *path);
 
 /* ------------------------------------------------------------------ */
 /* Bytes                                                               */

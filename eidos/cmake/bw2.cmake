@@ -641,6 +641,7 @@ ${_export_line}")
             target_compile_definitions(eidos_bw2_boot PRIVATE EIDOS_BW2_WINDOW)
             # the buttons on a phone and the install from the player's ROM
             # (the installer's own sources, as eidos_extract compiles them)
+            include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/world_sources.cmake)
             target_sources(eidos_bw2_boot PRIVATE
                 ${CMAKE_CURRENT_SOURCE_DIR}/engine/boot_bw2/pad.c
                 ${CMAKE_CURRENT_SOURCE_DIR}/install/ndsrom.c
@@ -655,7 +656,22 @@ ${_export_line}")
                 ${CMAKE_CURRENT_SOURCE_DIR}/engine/platform/plat_gl3d.c
                 ${CMAKE_CURRENT_SOURCE_DIR}/engine/platform/plat_gl2d.c
                 ${CMAKE_CURRENT_SOURCE_DIR}/engine/platform/plat_gl_view.c
-                ${CMAKE_CURRENT_SOURCE_DIR}/engine/boot_bw2/bmap_off.c)
+                ${CMAKE_CURRENT_SOURCE_DIR}/engine/boot_bw2/bmap_off.c
+                # the battles in the real map (docs/battle-backdrop.md):
+                # Black's map builder and placer, reading Black 2's files
+                ${CMAKE_CURRENT_SOURCE_DIR}/engine/boot_bw2/battle_backdrop.c
+                ${CMAKE_CURRENT_SOURCE_DIR}/engine/world/bmap_bw2_off.c
+                ${CMAKE_CURRENT_SOURCE_DIR}/engine/world/bmap_grass.c
+                ${EIDOS_PLACE_SOURCES})
+            # (map/store.c names the remade models' code: Black 2 has none of them)
+            file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/remade_stamp_bw2/remade_stamp.h
+                 "#define EIDOS_REMADE_STAMP \"bw2-none\"\n")
+            target_include_directories(eidos_bw2_boot PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/remade_stamp_bw2)
+            foreach(_m anim area chunk clouds finish ground light live mesh npc_model research scene walk wfbc
+                    files model make store texture repair/cliff_foot repair/coast repair/ledge repair/shore_lip
+                    repair/sunk_ground repair/water_pictures)
+                target_sources(eidos_bw2_boot PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/engine/world/map/${_m}.c)
+            endforeach()
             target_include_directories(eidos_bw2_boot PRIVATE
                 ${CMAKE_CURRENT_SOURCE_DIR}/install ${CMAKE_CURRENT_SOURCE_DIR}/engine/boot_bw2
                 ${CMAKE_CURRENT_SOURCE_DIR}/engine/platform ${CMAKE_CURRENT_SOURCE_DIR}/engine/world)

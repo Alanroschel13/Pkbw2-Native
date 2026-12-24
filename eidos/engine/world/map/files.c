@@ -54,9 +54,35 @@ int bmap_dict_parse(Buf b, size_t off, Dict *d)
     return 0;
 }
 
+/* The archive of the running game that holds what `path` names in Black and
+ * White's numbering.  Black 2 and White 2 keep the map files' layouts but
+ * number some archives one or more lower (include/constants/arc.h of the
+ * game's decompilation: lights 60, building models 225/226, their textures
+ * 174/175, the zone fog table 80). */
+const char *bmap_arc_path(const char *path)
+{
+#ifdef EIDOS_FAMILY_BW2
+    static const char *const map[][2] = {
+        { "a/0/6/0", "a/0/5/9" }, { "a/0/6/1", "a/0/6/0" }, { "a/0/6/2", "a/0/6/1" },
+        { "a/0/6/9", "a/0/6/8" }, { "a/0/8/1", "a/0/8/0" }, { "a/1/7/6", "a/1/7/4" },
+        { "a/1/7/7", "a/1/7/5" }, { "a/2/2/9", "a/2/2/5" }, { "a/2/3/0", "a/2/2/6" },
+    };
+    unsigned i;
+
+    for (i = 0; i < sizeof map / sizeof map[0]; i++) {
+        if (strcmp(path, map[i][0]) == 0) {
+            return map[i][1];
+        }
+    }
+#endif
+    return path;
+}
+
 ArcSlot *bmap_arc_get(Ctx *c, const char *path)
 {
     unsigned i;
+
+    path = bmap_arc_path(path);
 
     for (i = 0; i < c->narcs; i++) {
         if (strcmp(c->arcs[i].path, path) == 0) {
