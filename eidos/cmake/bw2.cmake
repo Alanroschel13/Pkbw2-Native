@@ -344,7 +344,9 @@ add_dependencies(eidos_bw2_boot_support eidos_bw2_boot_headers)
 set_target_properties(eidos_bw2_boot_game PROPERTIES C_STANDARD 99 C_EXTENSIONS ON)
 # pokebw2's include directories (its compile_flags.txt), the generated
 # headers, and the port's sdk/ and stubs/ for the link headers' types.
-set(_bw2_includes)
+# stubs/bw2_stdarg first: the compiler's va_list in place of MWCC's
+# (stubs/bw2_stdarg/stdarg.h says why).
+set(_bw2_includes ${CMAKE_CURRENT_SOURCE_DIR}/stubs/bw2_stdarg)
 file(STRINGS ${POKEBW2_ROOT}/compile_flags.txt _bw2_flags REGEX "^-I")
 foreach(f ${_bw2_flags})
     string(SUBSTRING "${f}" 2 -1 _dir)
