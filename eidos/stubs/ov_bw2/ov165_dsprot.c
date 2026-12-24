@@ -11,6 +11,11 @@
 
 void *DSProt_CallRunChecks(Bw2DsprotCallback callback, void *arg0, void *arg1);
 void *DSProt_CallCrash(void *arg0, void *arg1);
+void DSProt_DecryptRun(void);
+void DSProt_DecryptStubCheck(void);
+void DSProt_DecryptDispatch(void);
+void DSProt_DecryptDetect(void);
+void DSProt_DecryptCipher(void);
 
 void *DSProt_CallRunChecks(Bw2DsprotCallback callback, void *arg0, void *arg1)
 {
@@ -20,4 +25,32 @@ void *DSProt_CallRunChecks(Bw2DsprotCallback callback, void *arg0, void *arg1)
 void *DSProt_CallCrash(void *arg0, void *arg1)
 {
     return bw2_dsprot_run(165u, "DSProt_CallCrash", 0, arg0, arg1);
+}
+
+/* The overlay's five static initialisers (its .ctor section): each decrypts
+ * a part of the library in place when the overlay is loaded, as
+ * FS_StartOverlay runs them on the console. */
+void DSProt_DecryptRun(void)
+{
+    (void)bw2_dsprot_run(165u, "DSProt_DecryptRun", 0, 0, 0);
+}
+
+void DSProt_DecryptStubCheck(void)
+{
+    (void)bw2_dsprot_run(165u, "DSProt_DecryptStubCheck", 0, 0, 0);
+}
+
+void DSProt_DecryptDispatch(void)
+{
+    (void)bw2_dsprot_run(165u, "DSProt_DecryptDispatch", 0, 0, 0);
+}
+
+void DSProt_DecryptDetect(void)
+{
+    (void)bw2_dsprot_run(165u, "DSProt_DecryptDetect", 0, 0, 0);
+}
+
+void DSProt_DecryptCipher(void)
+{
+    (void)bw2_dsprot_run(165u, "DSProt_DecryptCipher", 0, 0, 0);
 }
