@@ -377,6 +377,7 @@ const UiImage *ui_mon_icon(u16 species, u8 form, int frame)
     u16 p16[16];
     UiOwned *o;
     int slot;
+    u8 slot_form = form;
 
     /* 650 and 651: the Egg and Manaphy's Egg (members 1307, 1309); from
      * 715 to the species limit a mod's species */
@@ -386,6 +387,21 @@ const UiImage *ui_mon_icon(u16 species, u8 form, int frame)
     }
     member = (u32)species * 2 + 7;
     pal_index = species;
+#ifdef EIDOS_FAMILY_BW2
+    /* Black 2's icons are one file on (its archive holds a second palette
+     * file first): the game's own lookup gives the file and the palette
+     * (pml_pokemon_icon.c) */
+    {
+        extern u32 PokemonParty_GetIconIndex(u32 species, u32 form, u32 sex, BOOL egg) __attribute__((weak));
+
+        if (PokemonParty_GetIconIndex == NULL) {
+            return NULL;
+        }
+        member = PokemonParty_GetIconIndex(species, form, 0u, 0);
+        slot_form = form;
+        form = 0;
+    }
+#endif
     if (form != 0 && personal_forms(species, &first, &count, &shared) == 0) {
         if (form >= count) {
             form = 0;
@@ -430,6 +446,14 @@ const UiImage *ui_mon_icon(u16 species, u8 form, int frame)
             rows = ICON_PAL_BYTES;
         }
         bank = (ptab != NULL && pal_index < rows) ? (u32)(ptab[pal_index] & 15) : 0;
+#ifdef EIDOS_FAMILY_BW2
+        {
+            extern u8 PokemonIcon_GetPalette(u32 species, u32 form, u32 sex, BOOL egg) __attribute__((weak));
+
+            (void)ptab;
+            bank = PokemonIcon_GetPalette != NULL ? PokemonIcon_GetPalette(species, slot_form, 0u, 0) : 0u;
+        }
+#endif
     }
     if (read_pal16(g_mon_pal, g_mon_pal_size, bank < 3 ? bank : 0, p16) != 0) {
         return NULL;
