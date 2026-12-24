@@ -1066,6 +1066,14 @@ int bw_ds_game_ptr(const void *p)
     if (bw_arena_contains(p)) {
         return 1;
     }
+#if defined(__wasm32__)
+    /* and the battle's work areas come from heaps the game makes in turn,
+     * anywhere in the module's memory: on wasm32 every address inside it
+     * is readable, so any one above the first page is taken */
+    if (a >= 0x1000u && a < (uintptr_t)__builtin_wasm_memory_size(0) * 65536u - 0x1000u) {
+        return 1;
+    }
+#endif
 #endif
     return g_main != NULL && a >= base && a - base < 0x00400000u;
 }
