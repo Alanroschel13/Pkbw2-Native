@@ -668,11 +668,79 @@ int g3d_sprite_wanted(const G3dSnapTex *t)
     return clear && solid;
 }
 
+/* The HD look: the Scale2x picture (four times finer) softened by a
+ * 1-2-1 blur, each texel then given the nearest of the sprite's own
+ * colours.  The stairs that Scale2x leaves become curves, the outlines stay
+ * whole and sharp, and no colour comes in that the art does not have.  A
+ * sprite of more than 96 colours keeps the plain Scale2x picture.  tmp
+ * holds as many texels as pic. */
+#define SPRITE_HD_COLOURS 96
+static void sprite_hd(const u32 *src, size_t n, u32 *pic, int w, int h, u32 *tmp)
+{
+    u32 pal[SPRITE_HD_COLOURS];
+    int npal = 0, x, y, c;
+    size_t i;
+
+    for (i = 0; i < n; i++) {
+        for (c = 0; c < npal && pal[c] != src[i]; c++) {
+        }
+        if (c == npal) {
+            if (npal == SPRITE_HD_COLOURS) {
+                return;
+            }
+            pal[npal++] = src[i];
+        }
+    }
+    /* the blur across, into tmp: each channel 1-2-1, out of 4, kept x4 */
+    for (y = 0; y < h; y++) {
+        const u32 *r = pic + (size_t)y * (size_t)w;
+
+        for (x = 0; x < w; x++) {
+            const u32 l = r[x > 0 ? x - 1 : x], m = r[x], rr = r[x < w - 1 ? x + 1 : x];
+            u32 o = 0;
+
+            for (c = 0; c < 32; c += 8) {
+                o |= ((((l >> c) & 0xFFu) + 2u * ((m >> c) & 0xFFu) + ((rr >> c) & 0xFFu) + 2u) / 4u) << c;
+            }
+            tmp[(size_t)y * (size_t)w + (size_t)x] = o;
+        }
+    }
+    /* down, then the nearest colour of the sprite (see-through weighs most) */
+    for (y = 0; y < h; y++) {
+        const u32 *up = tmp + (size_t)(y > 0 ? y - 1 : y) * (size_t)w;
+        const u32 *mid = tmp + (size_t)y * (size_t)w;
+        const u32 *dn = tmp + (size_t)(y < h - 1 ? y + 1 : y) * (size_t)w;
+
+        for (x = 0; x < w; x++) {
+            int v[4], best = 0;
+            long bd = -1;
+
+            for (c = 0; c < 4; c++) {
+                const int sh = c * 8;
+
+                v[c] = (int)((((up[x] >> sh) & 0xFFu) + 2u * ((mid[x] >> sh) & 0xFFu) + ((dn[x] >> sh) & 0xFFu) + 2u) / 4u);
+            }
+            for (c = 0; c < npal; c++) {
+                const u32 q = pal[c];
+                const long dr = v[0] - (int)(q & 0xFFu), dg = v[1] - (int)((q >> 8) & 0xFFu);
+                const long db = v[2] - (int)((q >> 16) & 0xFFu), da = v[3] - (int)(q >> 24);
+                const long d = dr * dr + dg * dg + db * db + 4 * da * da;
+
+                if (bd < 0 || d < bd) {
+                    bd = d;
+                    best = c;
+                }
+            }
+            pic[(size_t)y * (size_t)w + (size_t)x] = pal[best];
+        }
+    }
+}
+
 const u8 *g3d_sprite_smooth4(const G3dSnapTex *t)
 {
     static u32 *src, *a, *b;
     static size_t cap;
-    size_t n = (size_t)t->w * t->h;
+    size_t n = (size_t)t->w * t->h, i;
 
     if (cap < n) {
         u32 *ns = (u32 *)realloc(src, n * sizeof(u32)), *na, *nb;
@@ -681,7 +749,7 @@ const u8 *g3d_sprite_smooth4(const G3dSnapTex *t)
             return NULL;
         }
         src = ns;
-        na = (u32 *)realloc(a, n * 4u * sizeof(u32));
+        na = (u32 *)realloc(a, n * 16u * sizeof(u32));
         if (na == NULL) {
             return NULL;
         }
@@ -694,8 +762,14 @@ const u8 *g3d_sprite_smooth4(const G3dSnapTex *t)
         cap = n;
     }
     memcpy(src, t->rgba, n * 4u);
+    for (i = 0; i < n; i++) {
+        if ((src[i] >> 24) == 0u) {
+            src[i] = 0u;            /* see-through: one colour, whatever its rgb */
+        }
+    }
     scale2x(src, (int)t->w, (int)t->h, a);
     scale2x(a, (int)t->w * 2, (int)t->h * 2, b);
+    sprite_hd(src, n, b, (int)t->w * 4, (int)t->h * 4, a);
     return (const u8 *)b;
 }
 
