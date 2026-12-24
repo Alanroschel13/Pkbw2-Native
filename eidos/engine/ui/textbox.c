@@ -28,6 +28,8 @@
  *   Bmp         pixels 0x00, width 0x04, height 0x06
  */
 
+#include <stdlib.h>
+#include <stdio.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>

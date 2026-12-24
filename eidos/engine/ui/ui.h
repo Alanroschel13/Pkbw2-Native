@@ -158,6 +158,11 @@ typedef struct EidosUiView {
                                (the old picture a door blends out over the
                                new world) covers the world; the kept wide
                                picture stands in for it at that weight      */
+    int edge_fill;          /* non-zero: a world screen that cannot be
+                               widened (its 3D read back by the display
+                               capture: Black 2's title) fills the window's
+                               height, its left and right columns carried
+                               out to the window's sides                    */
 } EidosUiView;
 
 /* ------------------------------------------------------------------ */

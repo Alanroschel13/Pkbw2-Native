@@ -253,3 +253,54 @@ void bw2_ui_poslog(u32 frame)
                 field, bw_ds_game_ptr(field));
     }
 }
+
+/*
+ * The field's lists (yes / no, the scripts' menus): Black 2's
+ * menu_message_bg.c (ListMenuUI_Update) tells the port which list and
+ * window it runs this frame (unit_exports/src_field_menu_menu_message_bg.*),
+ * so field.c draws the interface's own list over the game's window.
+ */
+extern u32 bw_input_frame_number(void) __attribute__((weak));
+extern void BmpMenuList_GetPosition(void *list, u16 *listTop, u16 *cursorRow);
+
+static const void *volatile g_bw2_menu_list, *volatile g_bw2_menu_win;
+static volatile u32 g_bw2_menu_frame;
+
+void bw_ui_field_menu_seen(const void *menuList, const void *bmpWin)
+{
+    g_bw2_menu_list = menuList;
+    g_bw2_menu_win = bmpWin;
+    g_bw2_menu_frame = bw_input_frame_number != NULL ? bw_input_frame_number() : 0u;
+    if (getenv("EIDOS_BW2_MENULOG") != NULL) {
+        const u8 *w = (const u8 *)bmpWin, *l = (const u8 *)menuList;
+        fprintf(stderr, "menu: f%u list %p win %p magic %04x bg %u x %u y %u w %u h %u cnt %u rows %u\n",
+                g_bw2_menu_frame, menuList, bmpWin, w ? (unsigned)(w[0] | w[1] << 8) : 0u, w ? w[2] : 0u,
+                w ? w[3] : 0u, w ? w[4] : 0u, w ? w[5] : 0u, w ? w[6] : 0u,
+                l ? (unsigned)(l[12] | l[13] << 8) : 0u, l ? (unsigned)(l[14] | l[15] << 8) : 0u);
+    }
+}
+
+int bw_ui_field_menu_now(const void **menuList, const void **bmpWin)
+{
+    u32 now = bw_input_frame_number != NULL ? bw_input_frame_number() : 0u;
+
+    if (g_bw2_menu_list == NULL || now - g_bw2_menu_frame > 2u) {
+        return 0;
+    }
+    *menuList = g_bw2_menu_list;
+    *bmpWin = g_bw2_menu_win;
+    return 1;
+}
+
+void bw_ui_field_menu_gone(const void *menuList)
+{
+    if (g_bw2_menu_list == menuList) {
+        g_bw2_menu_list = NULL;
+        g_bw2_menu_win = NULL;
+    }
+}
+
+void BMP_MENULIST_GetPos(void *menu, u16 *outScroll, u16 *outRow)
+{
+    BmpMenuList_GetPosition(menu, outScroll, outRow);
+}
