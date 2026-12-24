@@ -68,7 +68,7 @@ void bw2_hud_draw(u8 *rgba, int w, int h, const char *label, int shape, int on);
  * in the band above the rows and one row of BW2_MENU_ROW pixels an item
  * from BW2_MENU_TOP, `sel` lit.  The font's letters, digits, space and ':'. */
 #define BW2_MENU_TOP 36
-#define BW2_MENU_ROW 38
+#define BW2_MENU_ROW 25
 void bw2_menu_draw(u8 *rgba, int w, int h, const char *title, const char *const *items, int n, int sel);
 
 #endif

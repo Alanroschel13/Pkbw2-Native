@@ -61,6 +61,7 @@
 #include "g3d.h"
 #include "hw3d.h"
 #include "plat_g3d.h"
+#include "texpack.h"
 #include "prof.h"
 #if defined(__vita__)
 /* The Vita's GPU (OpenGL ES 2.0's class through vitaGL): the draw's two
@@ -2846,6 +2847,15 @@ static int render_into(EidosGl *g, GlFb *fb, const G3dSnapshot *s, int w, int h)
      * (the window's size and the DS size), and most textures stay from one
      * frame to the next.  Re-specifying a texture the GPU is still drawing
      * from can make the driver wait for that draw. */
+    {
+        static unsigned tp_gen;
+
+        if (texpack_generation() != tp_gen) {
+            tp_gen = texpack_generation();
+            memset(g->gtex_key, 0, sizeof g->gtex_key[0] * (size_t)g->n_gtex);
+            g->tex_serial_valid = 0;
+        }
+    }
     if (!g->tex_serial_valid || g->tex_serial != s->serial) {
         for (i = 0; i < s->n_tex; i++) {
             unsigned key = gpu_tex_key(&s->tex[i]);
@@ -2861,10 +2871,23 @@ static int render_into(EidosGl *g, GlFb *fb, const G3dSnapshot *s, int w, int h)
                 const u8 *px = s->tex[i].rgba;
                 int tw4 = (int)s->tex[i].w, th4 = (int)s->tex[i].h;
 
-                const u8 *fine = g->u_tscale3 >= 0 && g3d_sprite_wanted(&s->tex[i]) ? g3d_sprite_smooth4(&s->tex[i]) : NULL;
+                const G3dSnapTex *st = &s->tex[i];
+                int pk = 1;
+                /* an HD texture pack's image in its place (texpack.h); else
+                 * the sprite smoothed */
+                const u8 *hd = g->u_tscale3 >= 0 && !st->cap ? texpack_find(st->rgba, st->w, st->h, &pk) : NULL;
+                const u8 *fine = hd == NULL && g->u_tscale3 >= 0 && g3d_sprite_wanted(st) ? g3d_sprite_smooth4(st) : NULL;
 
+                if (!st->cap) {
+                    texpack_seen(st->rgba, st->w, st->h);
+                }
                 g->gtex_k[i] = 1;
-                if (fine != NULL) {
+                if (hd != NULL) {
+                    px = hd;
+                    g->gtex_k[i] = pk;
+                    tw4 *= pk;
+                    th4 *= pk;
+                } else if (fine != NULL) {
                     px = fine;
                     g->gtex_k[i] = 4;
                     tw4 *= 4;

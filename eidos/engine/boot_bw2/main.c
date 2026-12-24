@@ -44,6 +44,7 @@
 #include "g2d.h"
 #include "arm7/arm7.h"
 #include "save.h"
+#include "texpack.h"
 #include "arm7/snd.h"
 #include "plat_crash.h"
 
@@ -118,7 +119,7 @@ static int g_menu_release;      /* closed: the game waits for every release */
 static Bw2Img g_menu_img;
 static u8 g_menu_px[256 * 192 * 4];
 static int g_menu_drawn = -1;
-#define BW2_MENU_ITEMS 4
+#define BW2_MENU_ITEMS 6
 static u32 g_unsupported[2];            /* what the 2D renderer left out */
 /* the debug log of a phone run (bw2_debug_open): its folder, "" when the
  * run writes to its own output */
@@ -1089,6 +1090,23 @@ pointers_done:
                 printf("--- menu: telas %d\n", g_layout);
                 break;
             case 3:
+                texpack_set_dump(!texpack_dump());
+                if (texpack_dump()) {
+                    const char *d = getenv("EIDOS_TEXDUMP_DIR");
+
+                    if (d == NULL || bw_mkdirs_utf8(d) != 0) {
+                        texpack_set_dump(0);
+                    }
+                }
+                printf("--- menu: exportar texturas %s (%s)\n", texpack_dump() ? "ligado" : "desligado",
+                       getenv("EIDOS_TEXDUMP_DIR") != NULL ? getenv("EIDOS_TEXDUMP_DIR") : "sem pasta");
+                break;
+            case 4:
+                texpack_set_use(!texpack_use());
+                printf("--- menu: texturas HD %s (%s)\n", texpack_use() ? "ligadas" : "desligadas",
+                       getenv("EIDOS_TEXPACK_DIR") != NULL ? getenv("EIDOS_TEXPACK_DIR") : "sem pasta");
+                break;
+            case 5:
                 g_menu = 0;
                 break;
             default:
@@ -1464,9 +1482,11 @@ static void bw2_present_over(void)
     if (g_menu) {
         static const char *const title = "MENU DE DEPURACAO";
         const char *items[BW2_MENU_ITEMS] = {
-            "SALVAR LOG E TELA", NULL, NULL, "FECHAR",
+            "SALVAR LOG E TELA", NULL, NULL, NULL, NULL, "FECHAR",
         };
-        int state = g_menu_sel | (g_rec << 4) | (g_layout << 5);
+        static char dump_line[32], pack_line[32];
+        int state = g_menu_sel | (g_rec << 4) | (g_layout << 5) | (texpack_dump() << 8) | (texpack_use() << 9)
+                    | (int)((texpack_dumped() + texpack_loaded() * 7919u) << 10);
         SDL_FRect lower = { g_screen_rect.x, g_screen_rect.y + g_screen_rect.h / 2.0f,
                             g_screen_rect.w, g_screen_rect.h / 2.0f };
 
@@ -1476,6 +1496,18 @@ static void bw2_present_over(void)
         items[1] = g_rec ? "GRAVAR: LIGADO" : "GRAVAR: DESLIGADO";
         items[2] = g_layout == BW2_LAYOUT_ONE ? "TELAS: UNICA"
                  : g_layout == BW2_LAYOUT_SIDE ? "TELAS: LADO A LADO" : "TELAS: EMPILHADAS";
+        if (texpack_dump()) {
+            snprintf(dump_line, sizeof dump_line, "EXPORTAR: %u TEXTURAS", texpack_dumped());
+        } else {
+            snprintf(dump_line, sizeof dump_line, "EXPORTAR TEXTURAS: NAO");
+        }
+        if (texpack_use()) {
+            snprintf(pack_line, sizeof pack_line, "TEXTURAS HD: %u", texpack_loaded());
+        } else {
+            snprintf(pack_line, sizeof pack_line, "TEXTURAS HD: DESLIGADO");
+        }
+        items[3] = dump_line;
+        items[4] = pack_line;
         if (state != g_menu_drawn) {
             bw2_menu_draw(g_menu_px, 256, 192, title, items, BW2_MENU_ITEMS, g_menu_sel);
             bw2_img_set(&g_menu_img, g_menu_px, 256, 192, 0);
@@ -2356,6 +2388,33 @@ static void bw2_save_dir_open(void)
     printf("save: %s/pokeblack.sav\n", dir);
 }
 
+/* The HD texture pack's folder and the export's (engine/platform/texpack.h):
+ * <EIDOS_USER_DIR>/textures/bw2-<game code> and .../bw2-<game code>-export.
+ * The pack's folder is made at once, so the player sees where the images
+ * go; the export's when the export is switched on (the LOG menu). */
+static void bw2_texpack_dirs(void)
+{
+    const char *base = getenv("EIDOS_USER_DIR");
+    char dir[1200];
+
+    if (base == NULL || base[0] == '\0') {
+        base = getenv("EIDOS_HOME");
+    }
+    if (base == NULL || base[0] == '\0') {
+        return;
+    }
+    if (getenv("EIDOS_TEXPACK_DIR") == NULL) {
+        snprintf(dir, sizeof dir, "%s/textures/bw2-" EIDOS_BW2_GAMECODE, base);
+        (void)bw_mkdirs_utf8(dir);
+        setenv("EIDOS_TEXPACK_DIR", dir, 1);
+    }
+    if (getenv("EIDOS_TEXDUMP_DIR") == NULL) {
+        snprintf(dir, sizeof dir, "%s/textures/bw2-" EIDOS_BW2_GAMECODE "-export", base);
+        setenv("EIDOS_TEXDUMP_DIR", dir, 1);
+    }
+    printf("texturas HD: %s\n", getenv("EIDOS_TEXPACK_DIR"));
+}
+
 int main(int argc, char **argv)
 {
     EidosFrameHooks hooks = { 0 };
@@ -2392,6 +2451,7 @@ int main(int argc, char **argv)
         }
         bw_set_data_root(data);
         bw2_save_dir_open();
+        bw2_texpack_dirs();
     } else {
         bw_set_data_root(argv[1]);
         if (argc > 2) {

@@ -1266,6 +1266,7 @@ if(EIDOS_SDL_FOUND)
         ${CMAKE_CURRENT_SOURCE_DIR}/engine/platform/plat_gl.c
         ${CMAKE_CURRENT_SOURCE_DIR}/engine/platform/plat_g3d.c         # what the two GPU 3D renderers share
         ${CMAKE_CURRENT_SOURCE_DIR}/engine/platform/plat_gl3d.c
+        ${CMAKE_CURRENT_SOURCE_DIR}/engine/platform/texpack.c          # HD texture packs
         ${CMAKE_CURRENT_SOURCE_DIR}/engine/platform/plat_gl2d.c
         ${CMAKE_CURRENT_SOURCE_DIR}/engine/platform/plat_gl_view.c
         ${CMAKE_CURRENT_SOURCE_DIR}/engine/platform/plat_gl_ops.c
