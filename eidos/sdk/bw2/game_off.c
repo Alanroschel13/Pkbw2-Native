@@ -15,6 +15,9 @@
  *                        panics, the online play is not ported
  *   DS Protect's data    DSProt_NopIndex and DSProt_Callbacks, the storage
  *                        the game's DSPROT_CHECKED_CALL writes
+ *   a guarded divide     ScrollBar_GetPosition (system/ui/ui_scroll_bar.c)
+ *                        with the DS's result for a list with nothing to
+ *                        scroll, where the host's divide traps
  *   two ARM9 slots       tools/ovlink.py renames two overlay calls to
  *                        declared ARM9 slots the boot link does not emit:
  *                        forwarders to the functions themselves
@@ -91,7 +94,9 @@ void SVC_WaitByLoop(u32 cycles)
 u64 _u32_div_f(u32 dividend, u32 divisor)
 {
     if (divisor == 0) {
-        bw_panic("_u32_div_f: division by zero", 0, "");
+        /* the DS runtime's _div_by_zero_check: the dividend, remainder 0
+         * (sdk/asm/s32_div_f.c) */
+        return (u64)dividend;
     }
     return (u64)(dividend / divisor) | ((u64)(dividend % divisor) << 32);
 }
@@ -164,4 +169,22 @@ void *bw_slot_arm9_020074D8(void *save)
 void bw_slot_arm9_02018328(void *setup, void *gameData, void *status, u32 trainerId, u32 heapId)
 {
     BattleSetup_SetTrainerRotation(setup, gameData, status, trainerId, heapId);
+}
+
+/* ---- a divide the DS survives ---- */
+
+/*
+ * ScrollBar_GetPosition, pokebw2's system/ui/ui_scroll_bar.c: the bar's place
+ * for a value.  A list with nothing to scroll (the Pokedex with one Pokemon
+ * seen) has max 0; the DS's runtime divide gives the dividend there
+ * (_div_by_zero_check), the host's traps.  The same guard Black's
+ * SCROLLBAR_GetPosFromValue has (docs/aletheia-pin.md, issue #22).
+ */
+u32 ScrollBar_GetPosition(u32 max, u32 value, u32 top, u32 bottom, u32 barSize)
+{
+    u32 range = (bottom - top - barSize) << 8;
+    u32 product = range * value;
+
+    value = (max != 0u ? product / max : product) >> 8;
+    return top + value + barSize / 2;
 }
