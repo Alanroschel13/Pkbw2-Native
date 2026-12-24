@@ -228,6 +228,7 @@ static int bw2_member(int arc, int member)
         { 34, 38 },     /* field menu                    */
         { 53, 63 },     /* item descriptions             */
         { 54, 64 },     /* item names                    */
+        { 55, 65 },     /* bag pockets                   */
         { 70, 90 },     /* species names                 */
         { 80, 100 },    /* mystery gift                  */
         { 89, 109 },    /* place names                   */

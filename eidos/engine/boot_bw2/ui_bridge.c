@@ -93,6 +93,33 @@ extern u8 GetPlayerClientID(void *mainModule);
 extern u32 ov167_GetOpponentClientID(void *mainModule, u8 clientId, u8 other);
 extern u32 PokemonParty_GetParam(void *pokemon, u32 param, void *buf);
 
+/* Black's input mode (0 keys, 1 touch) is Black 2's "using touch" flag:
+ * the interface sets the keys before it presses one, and the Bag's cursor
+ * shows in key mode only (engine/ui/game_state.c, recipe_bag.c). */
+extern int GCTX_HIDIsUsingTouch(void);
+extern void GCTX_HIDSetUsingTouch(int touch);
+
+u32 UI_GetInputMode(void)
+{
+    return GCTX_HIDIsUsingTouch() ? 1u : 0u;
+}
+
+void UI_SetInputMode(u32 mode)
+{
+    GCTX_HIDSetUsingTouch(mode != 0);
+}
+
+/* Black's move data (type 0, category 2, power 3, accuracy 4, PP 5) is
+ * Black 2's PML_MoveGetParam, with the same parameter numbers
+ * (pokebw2 include/pml/pml_move_tool.h): the battle's move menu, the Bag's
+ * TM details and the move relearner read it. */
+extern s32 PML_MoveGetParam(u16 move, u32 param);
+
+u32 WAZA_TOOL_GetParam(u32 move, u32 param)
+{
+    return (u32)PML_MoveGetParam((u16)move, param);
+}
+
 void *bw2_battle_effect(void)
 {
     if (!bw_overlay_is_loaded(167) || !bw_overlay_is_loaded(168)) {

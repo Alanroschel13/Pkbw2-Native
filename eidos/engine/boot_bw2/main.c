@@ -1657,7 +1657,20 @@ static void bw2_window_present(void)
         SDL_FRect all = { 0.0f, 0.0f, (float)g_px_w / g_px_k, (float)g_px_h / g_px_k };
 
         bw2_fill(0, 0, 0, 255, &all);
-        bw2_img_draw(g_uiv.world_screen == 0 ? &g_img_top : &g_img_low, &g_ds_rect);
+        if (g_uiv.hold_world && g_gl != NULL && g_gl3d != 0) {
+            /* an app that replaced the field (the Bag, the party): the
+             * last picture of the field's 3D, kept by the GPU path, stands
+             * behind it, darkened when the view asks for the blur */
+            int x, y, w, h;
+
+            bw2_px_rect(&g_world_rect, &x, &y, &w, &h);
+            eidos_gl_view_draw(g_gl, g_gl3d, 0, x, y, w, h, 1, NULL);
+            if (g_uiv.blur) {
+                bw2_fill(8, 6, 14, 150, &all);
+            }
+        } else {
+            bw2_img_draw(g_uiv.world_screen == 0 ? &g_img_top : &g_img_low, &g_ds_rect);
+        }
     }
     if (g_ui_on && g_uic != NULL && g_uic->rgba != NULL) {
         SDL_FRect all = { 0.0f, 0.0f, (float)g_px_w / g_px_k, (float)g_px_h / g_px_k };

@@ -186,6 +186,21 @@ const UiImage *ui_item_icon(u16 item)
     if (g_item[item] != NULL) {
         return &g_item[item]->im;
     }
+#ifdef EIDOS_FAMILY_BW2
+    /* Black 2: the game's own lookup (pml_item.c, GetItemGraphicsDataID),
+     * the icon's characters and palette in the same archive */
+    {
+        extern u16 GetItemGraphicsDataID(u16 item, u32 type) __attribute__((weak));
+
+        if (GetItemGraphicsDataID == NULL) {
+            return NULL;
+        }
+        (void)tab;
+        lo = GetItemGraphicsDataID(item, 1u);   /* ITEM_FILE_ICON_CHAR */
+        hi = GetItemGraphicsDataID(item, 2u);   /* ITEM_FILE_ICON_PLTT */
+        goto have_members;
+    }
+#endif
     /* the table the game reads now: a mod's rows (eidos/tables/item_icons.txt)
      * and the items past the game's own */
     tab = (const u8 *)bw_item_icon_table();
@@ -197,6 +212,9 @@ const UiImage *ui_item_icon(u16 item)
     }
     lo = le16(tab + item * 4u);
     hi = le16(tab + item * 4u + 2);
+#ifdef EIDOS_FAMILY_BW2
+have_members:
+#endif
     chr = ui_arc_member(UI_ARC_ITEM, lo, &chr_size);
     pal = ui_arc_member(UI_ARC_ITEM, hi, &pal_size);
     o = NULL;
