@@ -29,6 +29,8 @@ extern const EidosUiRecipe *const ui_recipes_pc[];
 extern const u32 ui_recipes_pc_count;
 extern const EidosUiRecipe *const ui_recipes_input[];
 extern const EidosUiRecipe *const ui_recipes_input_bw2[];
+extern const EidosUiRecipe *const ui_recipes_title_bw2[];
+extern const u32 ui_recipes_title_bw2_count;
 extern const u32 ui_recipes_input_bw2_count;
 extern const u32 ui_recipes_input_count;
 extern const EidosUiRecipe *const ui_recipes_starter[];
@@ -55,6 +57,7 @@ const EidosUiRecipeGroup eidos_ui_groups[] = {
     { ui_recipes_keyboard, &ui_recipes_keyboard_count },
     { ui_recipes_settings, &ui_recipes_settings_count },
     { ui_recipes_input_bw2, &ui_recipes_input_bw2_count },
+    { ui_recipes_title_bw2, &ui_recipes_title_bw2_count },
     { ui_recipes_battle, &ui_recipes_battle_count },
     { ui_recipes_bag, &ui_recipes_bag_count },
     { ui_recipes_party, &ui_recipes_party_count },
