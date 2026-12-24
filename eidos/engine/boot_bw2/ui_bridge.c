@@ -206,6 +206,7 @@ u8 APP_TASKMENU_GetCursorPos(const void *menu)
 
 extern void *Field_GetPlayer(void *field);
 extern void FieldPlayer_GetGPosition(void *player, s16 *x, s16 *y, s16 *z);
+extern u16 Field_GetPlayerStateZoneID(void *field);
 
 void bw2_ui_poslog(u32 frame)
 {
@@ -232,7 +233,7 @@ void bw2_ui_poslog(u32 frame)
         void *sub = br_rdp(field, 0x24);
 
         fprintf(stderr, "eidos: pos %u: zone %u x %d y %d z %d sub %d/%d field %p in-ram %d\n", frame,
-                (unsigned)(br_rd32(field, 0xE0) & 0xFFFFu), x, y, z,
+                (unsigned)Field_GetPlayerStateZoneID(field), x, y, z,
                 sub != NULL ? (int)br_rd32(sub, 0) : -1, sub != NULL ? (int)br_rd32(sub, 8) : -1,
                 field, bw_ds_game_ptr(field));
     }

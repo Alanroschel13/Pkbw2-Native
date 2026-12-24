@@ -63,12 +63,23 @@ int field_now(FieldNow *f)
 /* The field's zone (fieldMap + 0xD8), -1 while no field map is up: engine/ui/core/
  * covers the field's fade-in after an app with its last picture only on the
  * map that picture shows. */
+#ifdef EIDOS_FAMILY_BW2
+/* Black 2's zone the player is in (map.c): Field.zoneId is the zone the map
+ * was entered by, which a walk across a seamless edge (Route 19 into
+ * Floccesy) does not change; the player's zone state does. */
+extern u16 Field_GetPlayerStateZoneID(void *field) WEAK;
+#endif
+
 int eidos_ui_field_zone(void)
 {
     FieldNow f;
 
 #ifdef EIDOS_FAMILY_BW2
-    return field_now(&f) ? (int)rd16(f.fm, 0xE0) : -1;     /* Black 2's Field.zoneId */
+    if (!field_now(&f)) {
+        return -1;
+    }
+    return Field_GetPlayerStateZoneID != NULL ? (int)Field_GetPlayerStateZoneID(f.fm)
+                                              : (int)rd16(f.fm, 0xE0);     /* Field.zoneId */
 #else
     return field_now(&f) ? (int)rd16(f.fm, 0xD8) : -1;
 #endif
