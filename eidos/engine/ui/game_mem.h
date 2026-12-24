@@ -48,6 +48,19 @@ static inline int rds32(const void *p, u32 off)
     return (s32)rd32(p, off);
 }
 
+/* A pointer that can be read without leaving the program's memory: on
+ * wasm32 inside the linear memory (a stale pointer from a freed record can
+ * hold anything, and a read past the memory's end traps), elsewhere any
+ * non-null one.  It says nothing of what the pointer points at. */
+static inline int ui_mem_ok(const void *p)
+{
+#if defined(__wasm32__)
+    return p != NULL && (uintptr_t)p < (uintptr_t)__builtin_wasm_memory_size(0) * 65536u - 0x1000u;
+#else
+    return p != NULL;
+#endif
+}
+
 /* A pointer the record holds. */
 static inline void *rdp(const void *p, u32 off)
 {

@@ -17,7 +17,7 @@ int field_now(FieldNow *f)
         return 0;
     }
     f->fm = rdp(f->gs, 0x20);
-    if (f->fm == NULL || !bw_ds_game_ptr(f->fm)) {
+    if (f->fm == NULL || !ui_mem_ok(f->fm)) {
         return 0;
     }
 #ifdef EIDOS_FAMILY_BW2
@@ -29,7 +29,7 @@ int field_now(FieldNow *f)
     f->main_state = rd32(f->fm, 0xC0);
 #endif
     f->sub = rdp(f->fm, 0x24);
-    if (f->sub == NULL || !bw_ds_game_ptr(f->sub)) {
+    if (f->sub == NULL || !ui_mem_ok(f->sub)) {
         return 0;
     }
     f->mode = rd32(f->sub, 0);

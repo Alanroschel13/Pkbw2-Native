@@ -18,6 +18,7 @@
 #include <string.h>
 
 #include "types.h"
+int bw_ds_game_ptr(const void *p);
 
 static inline u32 br_rd32(const void *p, u32 off)
 {
@@ -200,6 +201,12 @@ void bw2_ui_poslog(u32 frame)
         return;
     }
     FieldPlayer_GetGPosition(player, &x, &y, &z);
-    fprintf(stderr, "eidos: pos %u: zone %u x %d y %d z %d\n", frame,
-            (unsigned)(br_rd32(field, 0xE0) & 0xFFFFu), x, y, z);
+    {
+        void *sub = br_rdp(field, 0x24);
+
+        fprintf(stderr, "eidos: pos %u: zone %u x %d y %d z %d sub %d/%d field %p in-ram %d\n", frame,
+                (unsigned)(br_rd32(field, 0xE0) & 0xFFFFu), x, y, z,
+                sub != NULL ? (int)br_rd32(sub, 0) : -1, sub != NULL ? (int)br_rd32(sub, 8) : -1,
+                field, bw_ds_game_ptr(field));
+    }
 }

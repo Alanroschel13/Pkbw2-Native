@@ -591,7 +591,7 @@ typedef struct FieldWin {
  * anything. */
 static int tb_ptr_ok(const void *p)
 {
-    return bw_ds_game_ptr(p) != 0;
+    return ui_mem_ok(p);
 }
 
 static int field_wins(void *fm, FieldWin *out, int max, u32 *hide, const void *skip)
