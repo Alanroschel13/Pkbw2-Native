@@ -46,6 +46,18 @@
 
 /* The game system (src/game/arm9/gamesystem.c), the way sdk/mp.c reads it. */
 
+#ifdef EIDOS_FAMILY_BW2
+/* Black 2's Bag (overlay 142, src/app/bag): its list is the work area's
+ * BagItemList, the Free Space pocket included, and its states are static
+ * (engine/boot_bw2/unit_exports/src_app_bag_bag_item_menu.inc names them). */
+extern void *ov142_ItemMenu_GetSlot(void *work, u32 index) BAG_WEAK;
+extern s32   ov142_ItemMenu_GetItemCount(void *work) BAG_WEAK;
+extern u32   ov142_BagItemList_CountShown(void *list, u32 pocket) BAG_WEAK;
+extern int   ov142_ItemMenu_IsItemRegistered(void *work, u32 item) BAG_WEAK;
+extern u32   ShortcutUtil_GetItemShortcut(u32 item) BAG_WEAK;
+extern u16   PML_ItemGetTMMoveID(u16 item) BAG_WEAK;
+extern int   bw2_bag_state_kind(const void *state) BAG_WEAK;
+#endif
 /* src/game/arm9: the bag, the messages, the input mode. */
 extern u32   MYITEM_SAVEDATA_CountUsedSlotsInPocket(void *bag, u32 pocket) BAG_WEAK;
 extern void *MYITEM_SAVEDATA_GetSlot(void *bag, u32 pocket, u32 index) BAG_WEAK;
@@ -90,6 +102,29 @@ extern void ov070_ITEMMENU_TaskSellConfirmInput(void *) BAG_WEAK;
  * pointers are 32 bits in this build). */
 
 /* ItemMenuWork (src/game/ov070/itemmenu_types.h). */
+#ifdef EIDOS_FAMILY_BW2
+/* ItemMenuWork (pokebw2 include/app/bag/bag_item_menu.h), wasm32 layout */
+#define BAG_OVERLAY   142
+#define W_BAGMODE     0x010u
+#define W_BAG         0x018u
+#define W_ITEMS       0x024u
+#define W_TASKFN      0x4FCu    /* state                                   */
+#define W_MSGBANK     0x520u
+#define W_EXPANDBUF   0x52Cu
+#define W_HEAP        0x54Cu
+#define W_MENULIST    0x79Cu    /* taskMenu                                */
+#define W_SAVEDATA    0x000u
+#define W_QUANTITY    0x814u
+#define W_POCKET      0x82Cu
+#define W_CURSORROW   0x830u
+#define W_SCROLL      0x834u
+#define W_WORKCOPY    0x83Cu    /* movingItem                              */
+#define W_ACTIONS     0x848u    /* itemMenuActions[5]                      */
+#define W_ITEMLIST    0x8C8u
+#else
+#define BAG_OVERLAY   70
+#define W_EXPANDBUF   0x528u
+#define W_QUANTITY    0x7F4u
 #define W_BAGMODE     0x010u
 #define W_BAG         0x018u
 #define W_BAGFILTER   0x01Cu
@@ -105,6 +140,7 @@ extern void ov070_ITEMMENU_TaskSellConfirmInput(void *) BAG_WEAK;
 #define W_SCROLL      0x814u
 #define W_WORKCOPY    0x81Cu
 #define W_ACTIONS     0x828u    /* u32[4]: the pop-up's action ids         */
+#endif
 
 /* TaskMenuWork (src/game/arm9/app_taskmenu.c). */
 #define TM_CURSOR     0x00u     /* u8                                      */
@@ -115,7 +151,11 @@ extern void ov070_ITEMMENU_TaskSellConfirmInput(void *) BAG_WEAK;
 #define TM_WIDTH      0x32u     /* u8, in 8 px characters                  */
 #define TM_HEIGHT     0x33u     /* u8                                      */
 
+#ifdef EIDOS_FAMILY_BW2
+#define POCKETS 6               /* and Free Space                          */
+#else
 #define POCKETS 5
+#endif
 #define ROWS    6
 #define ITEM_ID_MAX 0x280
 
@@ -124,29 +164,55 @@ extern void ov070_ITEMMENU_TaskSellConfirmInput(void *) BAG_WEAK;
 #define MSG_EMPTY    135
 /* The game's action id to message id table (sActionMsgIds, ov070
  * 0x021BB998): USE, WALK, CHECK, GIVE, TRASH, REGISTER, DESELECT, ... */
-static const u8 k_action_msg[11] = { 0, 6, 16, 1, 2, 18, 3, 5, 8, 87, 0 };
+#ifdef EIDOS_FAMILY_BW2
+/* Black 2's (ItemMenu_OpenItemMenu's messageIds, bank 6): USE, WALK, CHECK,
+ * TRASH, REGISTER, DESELECT, GIVE, CONFIRM, TO FREE SPACE, RETURN TO CASE,
+ * CANCEL */
+static const u8 k_action_msg[] = { 0, 6, 16, 1, 2, 18, 3, 5, 145, 146, 8 };
+#else
+static const u8 k_action_msg[] = { 0, 6, 16, 1, 2, 18, 3, 5, 8, 87, 0 };
+#endif
+#define ACTION_MSG_LAST ((int)(sizeof k_action_msg / sizeof k_action_msg[0]) - 1)
+#define ACTIONS_MAX 5
 
 /* The pocket names, bank 0x37 of a/0/0/2 (the game's own text, used when
  * the bank cannot be read). */
 static const char *const k_pocket_fallback[POCKETS] = {
-    "Items", "Medicine", "TMs & HMs", "Berries", "Key Items"
+    "Items", "Medicine", "TMs & HMs", "Berries", "Key Items",
+#ifdef EIDOS_FAMILY_BW2
+    "Free Space",
+#endif
 };
 
 /* The bottom-screen tap centres of the pocket tabs, by pocket id
  * (sButtonHitTable entries 4, 0, 1, 2, 3 through sTabPockets). */
+#ifdef EIDOS_FAMILY_BW2
+/* Black 2's sButtonRects 5, 0, 1, 2, 3, 4 (the callback's pockets[]) */
+static const int k_tab_tap[POCKETS][2] = {
+    { 25, 68 }, { 19, 122 }, { 53, 133 }, { 87, 126 }, { 84, 90 }, { 72, 41 }
+};
+#else
 static const int k_tab_tap[POCKETS][2] = {
     { 31, 72 }, { 18, 123 }, { 55, 124 }, { 92, 111 }, { 89, 74 }
 };
+#endif
 /* The row taps: the list row r (sButtonHitTable entries 11 to 16) and the
  * registration toggle of that row (entries 17 to 22). */
 static int row_tap_y(int r) { return 23 + 24 * r; }
 #define ROW_TAP_X      183
 #define REG_TAP_X      131
 /* The bottom row of buttons: previous and next pocket, sort. */
+#ifdef EIDOS_FAMILY_BW2
+#define PREV_TAP_X     11
+#define NEXT_TAP_X     131
+#define SORT_TAP_X     163
+#define BUTTON_TAP_Y   179
+#else
 #define PREV_TAP_X     12
 #define NEXT_TAP_X     131
 #define SORT_TAP_X     163
 #define BUTTON_TAP_Y   180
+#endif
 
 /* ------------------------------------------------------------------ */
 /* State                                                               */
@@ -180,8 +246,12 @@ extern u32 WAZA_TOOL_GetParam(u32 move, u32 param) __attribute__((weak));
 
 static int tm_move(u32 id)
 {
+#ifdef EIDOS_FAMILY_BW2
+    return PML_ItemGetTMMoveID != NULL && id != 0 ? (int)PML_ItemGetTMMoveID((u16)id) : 0;
+#else
     return FILE_UTIL_GetMachineMove != NULL && id != 0
            ? (int)FILE_UTIL_GetMachineMove((u16)id) : 0;
+#endif
 }
 
 /* The name a row and the details show: a TM or HM with its move, as the
@@ -242,6 +312,16 @@ typedef struct BagView {
     int   waiting;          /* a message waits for a key (A advances it)   */
 } BagView;
 
+#ifdef EIDOS_FAMILY_BW2
+/* The kind of the Bag's state (src_app_bag_bag_item_menu.inc): 1 the list,
+ * 2 the action menu, 3 how many, 4 yes/no, 5 a message, 6 another moment
+ * of a dialog, 7 a screen of the game's own, 0 not known. */
+static int bag_kind(const void *work)
+{
+    return bw2_bag_state_kind != NULL ? bw2_bag_state_kind(rdp(work, W_TASKFN)) : 0;
+}
+#endif
+
 static int task_is(const void *work, void (*fn)(void *))
 {
     return fn != NULL && (void *)(uintptr_t)rd32(work, W_TASKFN) == (void *)fn;
@@ -251,6 +331,20 @@ static int task_is(const void *work, void (*fn)(void *))
 static void *bag_work(void)
 {
     void *gs, *procsys, *cur, *work;
+
+#ifdef EIDOS_FAMILY_BW2
+    (void)gs;
+    (void)procsys;
+    (void)cur;
+    if (ov142_ItemMenu_GetSlot == NULL || ov142_ItemMenu_GetItemCount == NULL || bw2_bag_state_kind == NULL) {
+        return NULL;
+    }
+    work = ui_game_app(BAG_OVERLAY);
+    if (work == NULL || rdp(work, W_BAG) == NULL) {
+        return NULL;
+    }
+    return work;
+#endif
 
     if (!bw_overlay_is_loaded(70)) {
         return NULL;
@@ -288,6 +382,9 @@ static const u16 *bag_slot(const BagView *v, int index)
     if (index < 0 || index >= v->count) {
         return NULL;
     }
+#ifdef EIDOS_FAMILY_BW2
+    return (const u16 *)ov142_ItemMenu_GetSlot(v->work, (u32)index);
+#endif
     if (rd32(v->work, W_WORKCOPY) != 0) {
         return (const u16 *)((const u8 *)v->work + W_ITEMS) + 2 * index;
     }
@@ -307,6 +404,36 @@ static int bag_read(BagView *v, void *work)
     if (v->pocket < 0 || v->pocket >= POCKETS) {
         return 0;
     }
+#ifdef EIDOS_FAMILY_BW2
+    {
+        const int kind = bag_kind(work);
+
+        v->count = (int)ov142_ItemMenu_GetItemCount(work);
+        v->popup = rdp(work, W_MENULIST) != NULL && kind == 2;
+        v->quantity = kind == 3;
+        v->yesno = rdp(work, W_MENULIST) != NULL && kind == 4;
+        v->waiting = kind == 5;
+        v->dialog = v->quantity || v->yesno || v->waiting || kind == 6;
+        v->other = kind == 7;
+        if (rd32(work, W_TASKFN) == 0) {
+            v->other = 0;       /* closing: keep the picture */
+            v->dialog = 0;
+        }
+        {
+            /* a state not named, for a frame or two, keeps the list */
+            static int unknown_frames;
+
+            if (kind == 0 && rd32(work, W_TASKFN) != 0) {
+                if (++unknown_frames >= 4) {
+                    v->other = 1;
+                }
+            } else {
+                unknown_frames = 0;
+            }
+        }
+        return 1;
+    }
+#endif
     if (rd32(work, W_WORKCOPY) != 0) {
         const u16 *items = (const u16 *)((const u8 *)work + W_ITEMS);
 
@@ -500,6 +627,9 @@ static void reg_badge(EidosUiCtx *c, int x, int y, int on, int hover)
 
 static int is_registrable(u32 id)
 {
+#ifdef EIDOS_FAMILY_BW2
+    return ShortcutUtil_GetItemShortcut != NULL && ShortcutUtil_GetItemShortcut(id) != 0xFFu;
+#endif
     return ITEM_GetRegisterFlagId != NULL && ITEM_GetRegisterFlagId(id) != 0x19;
 }
 
@@ -507,6 +637,10 @@ static int is_registered(const BagView *v, u32 id)
 {
     void *save = rdp(v->work, W_SAVEDATA);
 
+#ifdef EIDOS_FAMILY_BW2
+    (void)save;
+    return ov142_ItemMenu_IsItemRegistered != NULL && ov142_ItemMenu_IsItemRegistered(v->work, id) == 1;
+#endif
     if (ITEM_GetRegisterFlagId == NULL || GAME_DATA_ContainsRecentId == NULL || save == NULL) {
         return 0;
     }
@@ -602,20 +736,20 @@ static void menu_buttons(EidosUiCtx *c, const BagView *v, const char *const *lab
 static void draw_popup(EidosUiCtx *c, const BagView *v, int lx, int ly, int lw, int lh, int rowh)
 {
     void *menu = rdp(v->work, W_MENULIST);
-    const char *labels[4];
+    const char *labels[ACTIONS_MAX];
     int n, i, bw = 84, bh = 20, gap = 3, x, y, total;
 
     if (menu == NULL) {
         return;
     }
     n = (int)(rd32(menu, TM_ITEMNUM) & 0xFFu);
-    if (n < 1 || n > 4) {
+    if (n < 1 || n > ACTIONS_MAX) {
         return;
     }
     for (i = 0; i < n; i++) {
         int id = (int)rd32(v->work, W_ACTIONS + 4u * (u32)i);
 
-        labels[i] = bag_msg(v->work, k_action_msg[id < 0 || id > 10 ? 10 : id]);
+        labels[i] = bag_msg(v->work, k_action_msg[id < 0 || id > ACTION_MSG_LAST ? ACTION_MSG_LAST : id]);
         bw = ui_max(bw, ui_text_w(labels[i], UI_FONT_LARGE) + 24);
     }
     {
@@ -671,7 +805,7 @@ static void draw_popup(EidosUiCtx *c, const BagView *v, int lx, int ly, int lw, 
 /* The text of the game's current message, as UTF-8. */
 static void message_text(const BagView *v, char *out, int max)
 {
-    (void)ui_strbuf_utf8(rdp(v->work, 0x528u), out, max, 0);
+    (void)ui_strbuf_utf8(rdp(v->work, W_EXPANDBUF), out, max, 0);
 }
 
 /* A button with a word or a symbol; returns non-zero on a click. */
@@ -771,7 +905,7 @@ static void draw_dialog(EidosUiCtx *c, const BagView *v, int mx, int my, int mw,
             }
         }
     } else if (v->quantity) {
-        int cnt = (int)rd32(v->work, 0x7F4u);
+        int cnt = (int)rd32(v->work, W_QUANTITY);
         char num[24];
         int bx = dx + 12, by = dy + dh - row_h - 8, nw = 64, wh;
 
@@ -963,7 +1097,12 @@ static void run_bag(EidosUiCtx *c, EidosUiView *view, const EidosUiFrame *in)
             int ty = body_y + i * (th + 4);
             int st = eidos_ui_hit(themed ? bl.pocket[i] : ui_rect(tabs_x, ty, tabs_w, th));
             int sel = i == v.pocket;
+#ifdef EIDOS_FAMILY_BW2
+            int n = ov142_BagItemList_CountShown != NULL
+                    ? (int)ov142_BagItemList_CountShown((u8 *)work + W_ITEMLIST, (u32)i) : 0;
+#else
             int n = (int)MYITEM_SAVEDATA_CountUsedSlotsInPocket(rdp(work, W_BAG), (u32)i);
+#endif
             const char *nm = pocket_name(i);
 
             if (themed) {
@@ -1027,7 +1166,11 @@ static void run_bag(EidosUiCtx *c, EidosUiView *view, const EidosUiFrame *in)
                     hover_row = i;
                     hover_item = (int)id;
                     if (browse_input && !v.popup && i != v.cursor_row &&
+#ifdef EIDOS_FAMILY_BW2
+                        bag_kind(work) == 1) {
+#else
                         task_is(work, ov070_ITEMMENU_TaskBagMain)) {
+#endif
                         /* the game's cursor follows the mouse, so a key
                          * goes on from the row the mouse was on */
                         u32 row = (u32)i;

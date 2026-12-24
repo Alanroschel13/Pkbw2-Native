@@ -53,6 +53,7 @@ const EidosUiRecipeGroup eidos_ui_groups[] = {
     { ui_recipes_keyboard, &ui_recipes_keyboard_count },
     { ui_recipes_settings, &ui_recipes_settings_count },
     { ui_recipes_battle, &ui_recipes_battle_count },
+    { ui_recipes_bag, &ui_recipes_bag_count },
     { ui_recipes_party, &ui_recipes_party_count },
     { ui_recipes_menus, &ui_recipes_menus_count },
     { ui_recipes_starter, &ui_recipes_starter_count },
