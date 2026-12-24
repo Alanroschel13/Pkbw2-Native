@@ -28,6 +28,28 @@ there, else the app's own folder):
 4. **TEXTURAS HD** in the LOG menu switches the pack on and off (on by
    default) and shows how many of its images are in use.
 
+## A Pokémon or a trainer drawn whole from one image
+
+In battle the game puts a Pokémon (or a trainer) together from pieces cut
+from a sheet (head, body, arms), which its animation moves.  In place of
+redrawing each piece, the whole figure can come from one image:
+
+1. With **EXPORTAR** on, each sheet the game draws as pieces is also
+   written as `<name>_montado.png` (the figure put together as the game
+   shows it) and `<name>_montado.txt` (where each piece goes).
+2. Make the whole figure in any size (an AI image in the same pose as
+   `_montado.png` works), as a PNG.  A plain background is taken away (and a
+   shadow on it); a transparent one is kept.
+3. Put it in the pack folder as `<name>_inteiro.png`, next to the export's
+   `<name>_montado.txt` (the export folder is read too).
+
+The image is drawn in the plane of the pieces, placed by the largest one, at
+the height of the figure the game shows with the feet on its feet.  It
+follows what the game does with the sprite (the camera, the ball's release,
+the hops, the hits, the faint), lit like the scene, and fades and flashes as
+the sprite does.  The pieces' own small movements (an arm that waves) are
+not in it: the image moves as one.
+
 ## How a texture is found
 
 - A cut-out (a texture with see-through texels: a sprite) goes by its
@@ -41,5 +63,6 @@ there, else the app's own folder):
   log says so (`texpack: ...`).
 
 Code: `engine/platform/texpack.c` (finding, recolouring, PNG files),
+`engine/platform/texpack_full.c` (a figure drawn whole from one image),
 `engine/platform/plat_gl3d.c` (the upload), `engine/boot_bw2/main.c` (the
 folders and the menu).

@@ -2875,10 +2875,10 @@ static int render_into(EidosGl *g, GlFb *fb, const G3dSnapshot *s, int w, int h)
                 int pk = 1;
                 /* an HD texture pack's image in its place (texpack.h); else
                  * the sprite smoothed */
-                const u8 *hd = g->u_tscale3 >= 0 && !st->cap ? texpack_find(st->rgba, st->w, st->h, &pk) : NULL;
+                const u8 *hd = g->u_tscale3 >= 0 && !st->cap && !st->borrowed ? texpack_find(st->rgba, st->w, st->h, &pk) : NULL;
                 const u8 *fine = hd == NULL && g->u_tscale3 >= 0 && g3d_sprite_wanted(st) ? g3d_sprite_smooth4(st) : NULL;
 
-                if (!st->cap) {
+                if (!st->cap && !st->borrowed) {
                     texpack_seen(st->rgba, st->w, st->h);
                 }
                 g->gtex_k[i] = 1;
