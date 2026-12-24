@@ -615,6 +615,90 @@ void bd_sprite_depths(const G3dBackdrop *b, const float r[4][4], float out[G3D_B
     }
 }
 
+/* Sprites smoothed (EIDOS_SPRITE_SMOOTH=0 turns it off): a texture with
+ * see-through texels (a character, a Pokemon, a cut-out) goes to the GPU
+ * four times finer, by Scale2x twice: the pixel art's stairs become clean
+ * diagonals and curves, with no blur and no colour the art does not have.
+ * The renderers read it four times finer (GL: u_tscale; SDL GPU: the
+ * texture coordinates and size scaled). */
+static void scale2x(const u32 *src, int w, int h, u32 *dst)
+{
+    int x, y;
+
+    for (y = 0; y < h; y++) {
+        for (x = 0; x < w; x++) {
+            u32 e = src[y * w + x];
+            u32 b = src[(y > 0 ? y - 1 : y) * w + x], hh = src[(y < h - 1 ? y + 1 : y) * w + x];
+            u32 d = src[y * w + (x > 0 ? x - 1 : x)], f = src[y * w + (x < w - 1 ? x + 1 : x)];
+            u32 *o = dst + (size_t)(y * 2) * (size_t)(w * 2) + (size_t)(x * 2);
+
+            if (b != hh && d != f) {
+                o[0] = d == b ? d : e;
+                o[1] = b == f ? f : e;
+                o[w * 2] = d == hh ? d : e;
+                o[w * 2 + 1] = hh == f ? f : e;
+            } else {
+                o[0] = o[1] = o[w * 2] = o[w * 2 + 1] = e;
+            }
+        }
+    }
+}
+
+int g3d_sprite_wanted(const G3dSnapTex *t)
+{
+    static int on = -1;
+    size_t n, i;
+    int clear = 0, solid = 0;
+
+    if (on < 0) {
+        const char *e = getenv("EIDOS_SPRITE_SMOOTH");
+
+        on = e == NULL || atoi(e) != 0;
+    }
+    if (!on || t->cap || t->partial || t->rgba == NULL || t->w < 8 || t->h < 8 || (size_t)t->w * t->h > 256u * 256u) {
+        return 0;
+    }
+    n = (size_t)t->w * t->h;
+    for (i = 0; i < n && !(clear && solid); i++) {
+        u8 al = t->rgba[i * 4 + 3];
+
+        clear |= al == 0;
+        solid |= al == 255;
+    }
+    return clear && solid;
+}
+
+const u8 *g3d_sprite_smooth4(const G3dSnapTex *t)
+{
+    static u32 *src, *a, *b;
+    static size_t cap;
+    size_t n = (size_t)t->w * t->h;
+
+    if (cap < n) {
+        u32 *ns = (u32 *)realloc(src, n * sizeof(u32)), *na, *nb;
+
+        if (ns == NULL) {
+            return NULL;
+        }
+        src = ns;
+        na = (u32 *)realloc(a, n * 4u * sizeof(u32));
+        if (na == NULL) {
+            return NULL;
+        }
+        a = na;
+        nb = (u32 *)realloc(b, n * 16u * sizeof(u32));
+        if (nb == NULL) {
+            return NULL;
+        }
+        b = nb;
+        cap = n;
+    }
+    memcpy(src, t->rgba, n * 4u);
+    scale2x(src, (int)t->w, (int)t->h, a);
+    scale2x(a, (int)t->w * 2, (int)t->h * 2, b);
+    return (const u8 *)b;
+}
+
 /* By its texture and palette, as the battle lists them (bw_battle_view's
  * snapshot_hook). */
 int bd_sprite_of(const G3dBackdrop *b, const G3dPoly *p)

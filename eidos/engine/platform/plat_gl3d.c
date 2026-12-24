@@ -187,9 +187,26 @@ static const char *k_fs3 =
     "            tc.a = 255;\n"
     "        } else {\n"
     "            int k = max(u_tscale, 1);\n"
-    "            int x = wrapc(int(floor(st.x * float(k) / 16.0)), u_texsize.x * k, u_wrap.x, u_wrap.z);\n"
-    "            int y = wrapc(int(floor(st.y * float(k) / 16.0)), u_texsize.y * k, u_wrap.y, u_wrap.w);\n"
+    "            if (k > 1) {\n"
+    "                /* a smoothed sprite: its four nearest texels blended, the edge where their\n"
+    "                   coverage crosses a half (a curve, not stairs; no see-through fringe) */\n"
+    "                ivec2 sz = u_texsize * k;\n"
+    "                vec2 p = st * float(k) / 16.0 - 0.5;\n"
+    "                vec2 f = fract(p);\n"
+    "                ivec2 i0 = ivec2(floor(p));\n"
+    "                int x0 = wrapc(i0.x, sz.x, u_wrap.x, u_wrap.z), x1 = wrapc(i0.x + 1, sz.x, u_wrap.x, u_wrap.z);\n"
+    "                int y0 = wrapc(i0.y, sz.y, u_wrap.y, u_wrap.w), y1 = wrapc(i0.y + 1, sz.y, u_wrap.y, u_wrap.w);\n"
+    "                vec4 a = texelFetch(u_texture, ivec2(x0, y0), 0), b = texelFetch(u_texture, ivec2(x1, y0), 0);\n"
+    "                vec4 c2 = texelFetch(u_texture, ivec2(x0, y1), 0), d = texelFetch(u_texture, ivec2(x1, y1), 0);\n"
+    "                a.rgb *= a.a; b.rgb *= b.a; c2.rgb *= c2.a; d.rgb *= d.a;\n"
+    "                vec4 m = mix(mix(a, b, f.x), mix(c2, d, f.x), f.y);\n"
+    "                vec3 rgb = m.a > 0.001 ? m.rgb / m.a : vec3(0.0);\n"
+    "                tc = ivec4(ivec3(rgb * 255.0 + 0.5), m.a >= 0.5 ? 255 : 0);\n"
+    "            } else {\n"
+    "            int x = wrapc(int(floor(st.x / 16.0)), u_texsize.x, u_wrap.x, u_wrap.z);\n"
+    "            int y = wrapc(int(floor(st.y / 16.0)), u_texsize.y, u_wrap.y, u_wrap.w);\n"
     "            tc = ivec4(texelFetch(u_texture, ivec2(x, y), 0) * 255.0 + 0.5);\n"
+    "            }\n"
     "        }\n"
     "        if (u_mode == 1) {\n"
     "            int ta = tc.a >> 3;\n"
@@ -213,88 +230,6 @@ static const char *k_fs3 =
     "                 : (u_wbuf == 1) ? clamp((1.0 / gl_FragCoord.w) / 16777216.0, 0.0, 1.0)\n"
     "                                 : gl_FragCoord.z;\n"
     "}\n";
-
-/* Sprites smoothed (EIDOS_SPRITE_SMOOTH=0 turns it off): a texture with
- * see-through texels (a character, a Pokemon, a cut-out) goes to the GPU
- * four times finer, by Scale2x twice: the pixel art's stairs become clean
- * diagonals and curves, with no blur and no colour the art does not have. */
-int eidos_gl3d_sprite_smooth = -1;
-
-static void scale2x(const u32 *src, int w, int h, u32 *dst)
-{
-    int x, y;
-
-    for (y = 0; y < h; y++) {
-        for (x = 0; x < w; x++) {
-            u32 e = src[y * w + x];
-            u32 b = src[(y > 0 ? y - 1 : y) * w + x], hh = src[(y < h - 1 ? y + 1 : y) * w + x];
-            u32 d = src[y * w + (x > 0 ? x - 1 : x)], f = src[y * w + (x < w - 1 ? x + 1 : x)];
-            u32 *o = dst + (size_t)(y * 2) * (size_t)(w * 2) + (size_t)(x * 2);
-
-            if (b != hh && d != f) {
-                o[0] = d == b ? d : e;
-                o[1] = b == f ? f : e;
-                o[w * 2] = d == hh ? d : e;
-                o[w * 2 + 1] = hh == f ? f : e;
-            } else {
-                o[0] = o[1] = o[w * 2] = o[w * 2 + 1] = e;
-            }
-        }
-    }
-}
-
-static int sprite_smooth4(const G3dSnapTex *t, const u8 **out)
-{
-    static u32 *a, *b;
-    static size_t cap;
-    size_t n = (size_t)t->w * t->h, i;
-    int clear = 0, solid = 0;
-
-    if (eidos_gl3d_sprite_smooth < 0) {
-        const char *e = getenv("EIDOS_SPRITE_SMOOTH");
-
-        eidos_gl3d_sprite_smooth = e == NULL || atoi(e) != 0;
-    }
-    if (!eidos_gl3d_sprite_smooth || t->cap || t->rgba == NULL || t->w < 8 || t->h < 8 || n > 256u * 256u) {
-        return 0;
-    }
-    for (i = 0; i < n && !(clear && solid); i++) {
-        u8 al = t->rgba[i * 4 + 3];
-
-        clear |= al == 0;
-        solid |= al == 255;
-    }
-    if (!clear || !solid) {
-        return 0;
-    }
-    if (cap < n * 16u) {
-        u32 *na = (u32 *)realloc(a, n * 4u * sizeof(u32)), *nb;
-
-        if (na == NULL) {
-            return 0;
-        }
-        a = na;
-        nb = (u32 *)realloc(b, n * 16u * sizeof(u32));
-        if (nb == NULL) {
-            return 0;
-        }
-        b = nb;
-        cap = n * 16u;
-    }
-    {
-        u32 *src = (u32 *)malloc(n * sizeof(u32));
-
-        if (src == NULL) {
-            return 0;
-        }
-        memcpy(src, t->rgba, n * 4u);
-        scale2x(src, (int)t->w, (int)t->h, a);
-        free(src);
-    }
-    scale2x(a, (int)t->w * 2, (int)t->h * 2, b);
-    *out = (const u8 *)b;
-    return 1;
-}
 
 /* Edge marking, over the frame just drawn (see the file comment).  A pixel
  * off the frame counts as the clear plane: its ID and depth. */
@@ -2926,8 +2861,11 @@ static int render_into(EidosGl *g, GlFb *fb, const G3dSnapshot *s, int w, int h)
                 const u8 *px = s->tex[i].rgba;
                 int tw4 = (int)s->tex[i].w, th4 = (int)s->tex[i].h;
 
+                const u8 *fine = g->u_tscale3 >= 0 && g3d_sprite_wanted(&s->tex[i]) ? g3d_sprite_smooth4(&s->tex[i]) : NULL;
+
                 g->gtex_k[i] = 1;
-                if (g->u_tscale3 >= 0 && sprite_smooth4(&s->tex[i], &px)) {
+                if (fine != NULL) {
+                    px = fine;
                     g->gtex_k[i] = 4;
                     tw4 *= 4;
                     th4 *= 4;
