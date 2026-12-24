@@ -522,6 +522,22 @@ int ui_font_fallback_adv(int font)
 /* ------------------------------------------------------------------ */
 
 static const char *const k_arc_path[UI_ARC_COUNT] = {
+#ifdef EIDOS_FAMILY_BW2
+    /* Black 2's archives (pokebw2 include/constants/arc.h): the first ones
+     * where Black has them, the later ones one place earlier */
+    "a/0/2/3",              /* UI_ARC_FONT     ARCID_FONT             */
+    "a/0/2/5",              /* UI_ARC_ITEM     ARCID_ITEMGRA          */
+    "a/0/0/7",              /* UI_ARC_MON      ARCID_POKEICON         */
+    "a/0/1/6",              /* UI_ARC_PERSONAL ARCID_PERSONAL         */
+    "a/0/3/0",              /* UI_ARC_WALK1    ARCID_WIFI_2DCHAR      */
+    "a/0/3/1",              /* UI_ARC_WALK2    ARCID_WIFI_UNIONCHAR   */
+    "a/0/3/9",              /* UI_ARC_CARD     ARCID_TRAINER_CARD_GRA */
+    "a/0/7/0",              /* UI_ARC_FMENU    ARCID_FIELD_MENU       */
+    "a/0/8/2",              /* UI_ARC_APP      ARCID_APP_MENU_COMMON  */
+    "a/0/8/4",              /* UI_ARC_TOWNMAP  ARCID_TOWNMAP_GRA      */
+    "a/0/8/5",              /* UI_ARC_TOWNINFO                        */
+    "a/0/4/4",              /* UI_ARC_PROPS    ARCID_MUSICAL_ITEM     */
+#else
     "a/0/2/3",              /* UI_ARC_FONT     */
     "a/0/2/5",              /* UI_ARC_ITEM     */
     "a/0/0/7",              /* UI_ARC_MON      */
@@ -534,6 +550,7 @@ static const char *const k_arc_path[UI_ARC_COUNT] = {
     "a/0/8/5",              /* UI_ARC_TOWNMAP  */
     "a/0/8/6",              /* UI_ARC_TOWNINFO */
     "a/0/4/5",              /* UI_ARC_PROPS    */
+#endif
 };
 
 static BwArcFile g_arc[UI_ARC_COUNT];
