@@ -996,12 +996,11 @@ static void bd_draw(SdlGpu *s, SDL_GPUCommandBuffer *cmd, SDL_GPURenderPass *pas
 
 /* The snapshot's textures that changed, up in the copy pass through one
  * staging buffer (offsets kept 512-aligned for Direct3D 12). */
-static int upload_textures(SdlGpu *s, SDL_GPUCopyPass *cp, const G3dSnapshot *snap)
+/* Before the vertices: a slot for every texture, and the scale each will
+ * have on the GPU (4: a sprite smoothed, its coordinates scaled with it). */
+static int sg_tex_prepare(SdlGpu *s, const G3dSnapshot *snap)
 {
     unsigned i;
-    Uint32 total = 0, at = 0;
-    unsigned char *dst;
-    int any = 0;
 
     while (s->n_gtex < snap->n_tex) {
         if (s->n_gtex == s->cap_gtex) {
@@ -1020,13 +1019,36 @@ static int upload_textures(SdlGpu *s, SDL_GPUCopyPass *cp, const G3dSnapshot *sn
             h = realloc(s->gtex_h, c * sizeof *s->gtex_h);
             if (h == NULL) return SG_FAIL();
             s->gtex_h = (int *)h;
+            h = realloc(s->gtex_k, c);
+            if (h == NULL) return SG_FAIL();
+            s->gtex_k = (unsigned char *)h;
             s->cap_gtex = c;
         }
         s->gtex[s->n_gtex] = NULL;
         s->gtex_key[s->n_gtex] = 0;
         s->gtex_w[s->n_gtex] = s->gtex_h[s->n_gtex] = 0;
+        s->gtex_k[s->n_gtex] = 1;
         s->n_gtex++;
     }
+    for (i = 0; i < snap->n_tex; i++) {
+        const G3dSnapTex *t = &snap->tex[i];
+        unsigned key = gpu_tex_key(t);
+
+        if (s->gtex_key[i] == key && key != 0 && s->gtex[i] != NULL) {
+            continue;           /* (on the GPU as it is, at its scale) */
+        }
+        s->gtex_k[i] = t->rgba != NULL && g3d_sprite_wanted(t) ? 4 : 1;
+    }
+    return 0;
+}
+
+static int upload_textures(SdlGpu *s, SDL_GPUCopyPass *cp, const G3dSnapshot *snap)
+{
+    unsigned i;
+    Uint32 total = 0, at = 0;
+    unsigned char *dst;
+    int any = 0;
+
     if (s->tex_serial_valid && s->tex_serial == snap->serial) {
         return 0;
     }
@@ -1039,7 +1061,7 @@ static int upload_textures(SdlGpu *s, SDL_GPUCopyPass *cp, const G3dSnapshot *sn
         if (snap->tex[i].rgba == NULL || snap->tex[i].w == 0 || snap->tex[i].h == 0) {
             continue;
         }
-        total += ((Uint32)(snap->tex[i].w * snap->tex[i].h * 4u) + 511u) & ~511u;
+        total += ((Uint32)(snap->tex[i].w * snap->tex[i].h * 4u * s->gtex_k[i] * s->gtex_k[i]) + 511u) & ~511u;
     }
     if (total > 0) {
         if (s->stage == NULL || s->stage_size < total) {
@@ -1073,17 +1095,28 @@ static int upload_textures(SdlGpu *s, SDL_GPUCopyPass *cp, const G3dSnapshot *sn
                 t->w == 0 || t->h == 0) {
                 continue;
             }
-            if (s->gtex[i] == NULL || s->gtex_w[i] != (int)t->w || s->gtex_h[i] != (int)t->h) {
-                if (s->gtex[i] != NULL) SDL_ReleaseGPUTexture(s->dev, s->gtex[i]);
-                s->gtex[i] = sg_texture(s, SG_RGBA, (int)t->w, (int)t->h, 1, 0);
-                s->gtex_w[i] = (int)t->w;
-                s->gtex_h[i] = (int)t->h;
+            {
+                const u8 *px = t->rgba;
+                int k = s->gtex_k[i], tw = (int)t->w * k, th = (int)t->h * k;
+
+                if (k == 4 && (px = g3d_sprite_smooth4(t)) == NULL) {
+                    px = t->rgba;           /* (no memory: as it is) */
+                    k = s->gtex_k[i] = 1;
+                    tw = (int)t->w;
+                    th = (int)t->h;
+                }
+                if (s->gtex[i] == NULL || s->gtex_w[i] != tw || s->gtex_h[i] != th) {
+                    if (s->gtex[i] != NULL) SDL_ReleaseGPUTexture(s->dev, s->gtex[i]);
+                    s->gtex[i] = sg_texture(s, SG_RGBA, tw, th, 1, 0);
+                    s->gtex_w[i] = tw;
+                    s->gtex_h[i] = th;
+                }
+                if (s->gtex[i] == NULL) {
+                    continue;
+                }
+                bytes = (Uint32)tw * (Uint32)th * 4u;
+                memcpy(dst + at, px, bytes);
             }
-            if (s->gtex[i] == NULL) {
-                continue;
-            }
-            bytes = t->w * t->h * 4u;
-            memcpy(dst + at, t->rgba, bytes);
             where[i] = at;
             s->gtex_key[i] = key;
             at += (bytes + 511u) & ~511u;
@@ -1100,11 +1133,11 @@ static int upload_textures(SdlGpu *s, SDL_GPUCopyPass *cp, const G3dSnapshot *sn
             memset(&to, 0, sizeof to);
             from.transfer_buffer = s->stage;
             from.offset = where[i];
-            from.pixels_per_row = snap->tex[i].w;
-            from.rows_per_layer = snap->tex[i].h;
+            from.pixels_per_row = (Uint32)s->gtex_w[i];
+            from.rows_per_layer = (Uint32)s->gtex_h[i];
             to.texture = s->gtex[i];
-            to.w = snap->tex[i].w;
-            to.h = snap->tex[i].h;
+            to.w = (Uint32)s->gtex_w[i];
+            to.h = (Uint32)s->gtex_h[i];
             to.d = 1;
             SDL_UploadToGPUTexture(cp, &from, &to, false);
             any = 1;
@@ -1156,8 +1189,8 @@ static void draw_run(SdlGpu *s, SDL_GPUCommandBuffer *cmd, SDL_GPURenderPass *pa
             u->cap[0] = (float)t->cap_x;
             u->cap[1] = (float)t->cap_y;
         }
-        u->b[0] = (int)snap->tex[d->slot].w;
-        u->b[1] = (int)snap->tex[d->slot].h;
+        u->b[0] = (int)snap->tex[d->slot].w * s->gtex_k[d->slot];
+        u->b[1] = (int)snap->tex[d->slot].h * s->gtex_k[d->slot];
         u->wrap[0] = d->wrap & 1;
         u->wrap[1] = (d->wrap >> 1) & 1;
         u->wrap[2] = (d->wrap >> 2) & 1;
@@ -1284,10 +1317,15 @@ static int render_into(SdlGpu *s, SDL_GPUCommandBuffer *cmd, SgFb *fb, const G3d
         s->vtx = n;
         s->cap_vtx = need;
     }
+    if (sg_tex_prepare(s, snap) != 0) {
+        return SG_FAIL();
+    }
     for (i = 0; i < snap->n_polys; i++) {
         const G3dPoly *p = &snap->polys[i];
         static const unsigned fan[6] = { 0, 1, 2, 0, 2, 3 };
         unsigned tri, ntri;
+        const s32 ts = snap->poly_tex[i];
+        const float tk = ts >= 0 && (unsigned)ts < s->n_gtex ? (float)s->gtex_k[ts] : 1.0f;
 
         if (p->count < 3u || p->count > 4u) {
             continue;
@@ -1299,7 +1337,7 @@ static int render_into(SdlGpu *s, SDL_GPUCommandBuffer *cmd, SgFb *fb, const G3d
 
             o[0] = (float)v->x; o[1] = (float)v->y;
             o[2] = (float)v->z; o[3] = (float)v->w;
-            o[4] = (float)v->s; o[5] = (float)v->t;
+            o[4] = (float)v->s * tk; o[5] = (float)v->t * tk;
             o[6] = (float)v->r; o[7] = (float)v->g; o[8] = (float)v->b;
             nv++;
         }
@@ -1790,6 +1828,7 @@ void sg3d_destroy(SdlGpu *s)
     }
     free(s->gtex);
     free(s->gtex_key);
+    free(s->gtex_k);
     free(s->gtex_w);
     free(s->gtex_h);
     free(s->vtx);

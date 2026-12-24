@@ -49,6 +49,10 @@ u8 gpu_c5to8(u32 v);
 /* What a snapshot texture holds, for the upload cache: FNV-1a over its size
  * and texels (0 is kept for "nothing uploaded"). */
 unsigned gpu_tex_key(const G3dSnapTex *t);
+/* A sprite texture to smooth (plat_g3d.c), and its texels four times finer
+ * (a buffer of its own, until the next call; NULL when out of memory). */
+int g3d_sprite_wanted(const G3dSnapTex *t);
+const u8 *g3d_sprite_smooth4(const G3dSnapTex *t);
 
 /* ------------------------------------------------------------------ */
 /* The map's see-through parts                                         */

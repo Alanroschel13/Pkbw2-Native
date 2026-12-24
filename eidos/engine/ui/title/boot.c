@@ -19,7 +19,7 @@ int title_bw2_up(void);
 static int bw2_boot_scene(void)
 {
     void *gs = ui_game_system();
-    static int field_seen;
+    static int field_seen, intro_seen;
 
     if (title_bw2_up()) {
         return 0;                       /* the title has its own recipe     */
@@ -38,9 +38,13 @@ static int bw2_boot_scene(void)
         return 0;
     }
     if (bw_overlay_is_loaded(294)) {
+        intro_seen = 1;
         return 2;                       /* the professor's intro            */
     }
-    return 1;                           /* logos, opening, title, the walk  */
+    if (intro_seen) {
+        return 4;                       /* the arrival in Aspertia, the walk */
+    }
+    return 1;                           /* logos, opening, title            */
 }
 #endif
 
@@ -276,7 +280,13 @@ static void boot_run(EidosUiCtx *c, EidosUiView *view, const EidosUiFrame *in)
         EidosUiRect all = { 0, 0, c->canvas->w, c->canvas->h };
 
         (void)in;
-        view->ds_only = 1;
+        /* after the professor's intro, the arrival in Aspertia and the walk
+         * with the mother are the 3D field before its record is up: widened
+         * like the field */
+        view->ds_only = scene != 4;
+        if (scene == 4) {
+            view->keep_world = 1;
+        }
         if (scene == 3) {
             /* the name entry: its keys are the lower screen, shown alone,
              * and the pointer on them is the stylus */

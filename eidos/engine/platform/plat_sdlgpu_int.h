@@ -111,6 +111,8 @@ typedef struct SdlGpu {
     SDL_GPUTexture **gtex;      /* one per snapshot texture              */
     unsigned *gtex_key;
     int *gtex_w, *gtex_h;
+    unsigned char *gtex_k;         /* per texture: its texels' scale (1, or 4: a sprite
+                                      smoothed, g3d_sprite_smooth4) */
     unsigned n_gtex, cap_gtex;
     unsigned tex_serial;
     int tex_serial_valid;
