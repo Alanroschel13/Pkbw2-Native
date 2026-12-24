@@ -921,6 +921,18 @@ def _word_aggregate(body):
     """True when a struct or union body is one 32-bit word: a union whose
     members are 32-bit scalars or structs of bitfields of at most 32 bits
     (ov093's BtlvSlot, the battle's packed condition word), or such a
+    struct.  A member may itself be such a union or struct, named or not:
+    Black 2's BattleCondition is a struct around an anonymous union of the
+    word and its bitfield views.  Passed by value, it travels as an
+    unsigned int does in the host's calling convention, so a trampoline can
+    carry it as one."""
+    return _word_aggregate_flat(body) or _word_body_bits(body, True) == 32
+
+
+def _word_aggregate_flat(body):
+    """True when a struct or union body is one 32-bit word: a union whose
+    members are 32-bit scalars or structs of bitfields of at most 32 bits
+    (ov093's BtlvSlot, the battle's packed condition word), or such a
     struct.  Passed by value, it travels as an unsigned int does in the
     host's calling convention, so a trampoline can carry it as one."""
     inner = body[body.find("{") + 1:body.rfind("}")]
@@ -946,6 +958,51 @@ def _word_aggregate(body):
                 return False
             has_word = True
     return has_word
+
+
+def _word_body_bits(body, top=False):
+    """The bits a struct or union body holds when it is a word or less made
+    of 32-bit scalars and bitfields, else None.  A union is as wide as its
+    widest member, a struct the sum of its members; a struct of bitfields
+    of 16 bits or fewer counts as a word only beside a wider member (as
+    _word_aggregate has always read them)."""
+    kind = "union" if re.match(r"^\s*(?:typedef\s+)?union\b", body) else "struct"
+    inner = body[body.find("{") + 1:body.rfind("}")]
+    members = [m.strip() for m in _split_top(inner, ";") if m.strip()]
+    if not members:
+        return None
+    sizes = []
+    for m in members:
+        if "{" in m:
+            sub = _word_body_bits(m)
+            if sub is not None and sub < 32 and kind == "union":
+                sub = 32 if sub > 16 else sub
+            if sub is None:
+                # Black's form: a struct of bitfields inside a union
+                fields = [f.strip() for f in m[m.find("{") + 1:m.rfind("}")].split(";") if f.strip()]
+                bits = 0
+                for f in fields:
+                    fm = re.match(r"^(?:unsigned\s+int|u32|s32|int|unsigned)\s+\w*\s*:\s*(\d+)$", f)
+                    if not fm:
+                        return None
+                    bits += int(fm.group(1))
+                if bits > 32:
+                    return None
+                sub = 32 if bits > 16 else bits
+            sizes.append(sub)
+        else:
+            fm = re.match(r"^(?:unsigned\s+int|u32|s32|int|unsigned)\s+\w*\s*:\s*(\d+)$", m)
+            if fm and not top:
+                sizes.append(int(fm.group(1)))
+                continue
+            fm = re.match(r"^(\w+)\s+\w+$", m)
+            if not fm or fm.group(1) not in _WORD_SCALARS:
+                return None
+            sizes.append(32)
+    total = max(sizes) if kind == "union" else sum(sizes)
+    if total > 32:
+        return None
+    return 32 if kind == "union" and 32 in sizes else total
 
 
 class WordAggregate(str):

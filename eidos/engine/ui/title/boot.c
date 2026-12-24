@@ -22,11 +22,14 @@ static int bw2_boot_scene(void)
     if (gs != NULL && *(u32 *)((u8 *)gs + 0x20) != 0u) {
         field_seen = 1;
     }
-    if (field_seen || bw_overlay_is_loaded == NULL) {
+    if (bw_overlay_is_loaded == NULL) {
         return 0;
     }
     if (bw_overlay_is_loaded(280)) {
-        return 3;                       /* the name entry                   */
+        return 3;                       /* the name entry, a nickname's too */
+    }
+    if (field_seen) {
+        return 0;
     }
     if (bw_overlay_is_loaded(294)) {
         return 2;                       /* the professor's intro            */

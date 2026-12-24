@@ -1060,6 +1060,21 @@ int bw_ds_game_ptr(const void *p)
 {
     uintptr_t a = (uintptr_t)p, base = (uintptr_t)g_main;
 
+#ifdef EIDOS_FAMILY_BW2
+    /* Black 2's heaps are carved from the port's arena (sdk/os_arena.c),
+     * not from the DS's 4 MB: a block of theirs is a game pointer too */
+    if (bw_arena_contains(p)) {
+        return 1;
+    }
+#if defined(__wasm32__)
+    /* and the battle's work areas come from heaps the game makes in turn,
+     * anywhere in the module's memory: on wasm32 every address inside it
+     * is readable, so any one above the first page is taken */
+    if (a >= 0x1000u && a < (uintptr_t)__builtin_wasm_memory_size(0) * 65536u - 0x1000u) {
+        return 1;
+    }
+#endif
+#endif
     return g_main != NULL && a >= base && a - base < 0x00400000u;
 }
 
