@@ -35,6 +35,10 @@ unsigned texpack_loaded(void);
 /* changes when the pack or the export is switched: the renderer uploads its
  * textures again */
 unsigned texpack_generation(void);
+/* the name a texture goes by (the file <w>x<h>_<16 hex digits>.png) and how
+ * much its colours spread (the luma's variance over its opaque texels) */
+u64 texpack_key(const u8 *rgba, unsigned w, unsigned h);
+float texpack_contrast(const u8 *rgba, unsigned w, unsigned h);
 
 /* RGBA PNG files (stored deflate blocks to write; any 8-bit PNG to read:
  * grey, RGB, palette, grey+alpha, RGBA, not interlaced) */

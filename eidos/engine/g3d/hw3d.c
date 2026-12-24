@@ -1001,6 +1001,13 @@ void g3d_hw_set_snapshot_hook(G3dSnapshotHook hook)
     g_snapshot_hook = hook;
 }
 
+static G3dSnapshotEdit g_snapshot_edit;
+
+void g3d_hw_set_snapshot_edit(G3dSnapshotEdit edit)
+{
+    g_snapshot_edit = edit;
+}
+
 void g3d_hw_gpu_features(u32 snap_mask)
 {
     g_gpu_features = snap_mask;
@@ -1329,6 +1336,9 @@ static void build_snapshot(u32 d3, u32 cc, u32 cd, const G3dTarget *t,
     }
     if (g_snapshot_hook != NULL) {
         g_snapshot_hook(s);
+    }
+    if (g_snapshot_edit != NULL) {
+        g_snapshot_edit(s);
     }
     g_snap_valid = 1;
 }

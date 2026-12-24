@@ -655,6 +655,7 @@ ${_export_line}")
                 ${CMAKE_CURRENT_SOURCE_DIR}/engine/platform/plat_g3d.c
                 ${CMAKE_CURRENT_SOURCE_DIR}/engine/platform/plat_gl3d.c
                 ${CMAKE_CURRENT_SOURCE_DIR}/engine/platform/texpack.c
+                ${CMAKE_CURRENT_SOURCE_DIR}/engine/platform/texpack_full.c
                 ${CMAKE_CURRENT_SOURCE_DIR}/engine/platform/plat_gl2d.c
                 ${CMAKE_CURRENT_SOURCE_DIR}/engine/platform/plat_gl_view.c
                 ${CMAKE_CURRENT_SOURCE_DIR}/engine/boot_bw2/bmap_off.c

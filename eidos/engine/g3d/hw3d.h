@@ -320,6 +320,11 @@ void g3d_hw_backdrop_forget(const void *scene);
  * battle finding where each Pokemon's sprite is.  NULL (the default): none. */
 typedef void (*G3dSnapshotHook)(const G3dSnapshot *s);
 void g3d_hw_set_snapshot_hook(G3dSnapshotHook hook);
+/* Called after the snapshot hook, with the snapshot to change: the polygons
+ * may be hidden (count 0) and quads added (g3d_hw_snapshot_add_quad*):
+ * engine/platform/texpack_full.h.  NULL (the default): none. */
+typedef void (*G3dSnapshotEdit)(G3dSnapshot *s);
+void g3d_hw_set_snapshot_edit(G3dSnapshotEdit edit);
 u32       g3d_hw_unsupported(void);
 
 /* GXSTAT as the hardware holds it, bit 15 (the matrix stack error) included;

@@ -139,6 +139,11 @@ static u64 tp_key(const u8 *rgba, unsigned w, unsigned h)
     return x != 0 ? x : 1;
 }
 
+u64 texpack_key(const u8 *rgba, unsigned w, unsigned h)
+{
+    return tp_key(rgba, w, h);
+}
+
 static void tp_name(char *out, size_t n, const char *dir, unsigned w, unsigned h, u64 hash)
 {
     snprintf(out, n, "%s/%ux%u_%08x%08x.png", dir, w, h, (unsigned)(hash >> 32), (unsigned)hash);
@@ -213,7 +218,7 @@ unsigned texpack_loaded(void)
 /* How much a texture's colours spread (the luma's standard deviation over
  * the opaque texels): a fade to black or white lowers it, so the export
  * keeps the version with the most, the sprite in its own colours. */
-static float tp_contrast(const u8 *rgba, unsigned w, unsigned h)
+float texpack_contrast(const u8 *rgba, unsigned w, unsigned h)
 {
     double s1 = 0.0, s2 = 0.0, n = 0.0;
     size_t i, nt = (size_t)w * h;
@@ -254,7 +259,7 @@ static const u8 *tp_recolour(TpSlot *s, const u8 *rgba, unsigned w, unsigned h)
     {
         /* the sprite in its own colours (the most contrast seen, within a
          * little): the image as the pack has it */
-        const float con = tp_contrast(rgba, w, h);
+        const float con = texpack_contrast(rgba, w, h);
 
         if (con >= s->best * 0.9f) {
             if (con > s->best) {
@@ -431,7 +436,7 @@ void texpack_seen(const u8 *rgba, unsigned w, unsigned h)
             break;
         }
     }
-    score = tp_contrast(rgba, w, h);
+    score = texpack_contrast(rgba, w, h);
     if (known && score <= g_tp.dumped_score[at] * 1.02f) {
         return;
     }

@@ -45,6 +45,7 @@
 #include "arm7/arm7.h"
 #include "save.h"
 #include "texpack.h"
+#include "texpack_full.h"
 #include "arm7/snd.h"
 #include "plat_crash.h"
 
@@ -687,6 +688,9 @@ static int bw2_window_open(void)
             SDL_DestroyWindow(g_window);
             g_window = NULL;
         }
+    }
+    if (g_gl != NULL) {
+        g3d_hw_set_snapshot_edit(texpack_full_edit);    /* (sprites drawn whole: texpack_full.h) */
     }
     if (g_gl != NULL) {
         int has3d = eidos_gl_has3d(g_gl);
@@ -1486,7 +1490,7 @@ static void bw2_present_over(void)
         };
         static char dump_line[32], pack_line[32];
         int state = g_menu_sel | (g_rec << 4) | (g_layout << 5) | (texpack_dump() << 8) | (texpack_use() << 9)
-                    | (int)((texpack_dumped() + texpack_loaded() * 7919u) << 10);
+                    | (int)((texpack_dumped() + (texpack_loaded() + texpack_full_loaded()) * 7919u) << 10);
         SDL_FRect lower = { g_screen_rect.x, g_screen_rect.y + g_screen_rect.h / 2.0f,
                             g_screen_rect.w, g_screen_rect.h / 2.0f };
 
@@ -1502,7 +1506,7 @@ static void bw2_present_over(void)
             snprintf(dump_line, sizeof dump_line, "EXPORTAR: NAO");
         }
         if (texpack_use()) {
-            snprintf(pack_line, sizeof pack_line, "TEXTURAS HD: %u", texpack_loaded());
+            snprintf(pack_line, sizeof pack_line, "TEXTURAS HD: %u", texpack_loaded() + texpack_full_loaded());
         } else {
             snprintf(pack_line, sizeof pack_line, "TEXTURAS HD: NAO");
         }
