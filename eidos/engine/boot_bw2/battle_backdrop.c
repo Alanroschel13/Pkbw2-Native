@@ -28,6 +28,7 @@
 #include <time.h>
 
 #include "types.h"
+#include "port.h"
 #include "hw3d.h"
 #include "bmap.h"
 #include "bmap_place.h"
@@ -189,6 +190,32 @@ void bw2_backdrop_camera(const s32 eye[3], const s32 target[3])
     g_cam = 1;
 }
 
+/* The battle's sprites this frame (unit_exports/src_battle_view_view_multi_cell_sprite.*): slot 0..7 a Pokemon,
+ * 8.. a trainer.  The renderer keeps their polygons at the depth of their place, so the map stands in front of a
+ * sprite only where it is nearer the camera than the sprite's place (sdk/battle_view.c's g_frame.poke). */
+static float g_poke[G3D_BACKDROP_SPRITES][4];
+static u32 g_key[G3D_BACKDROP_SPRITES][2];
+static u32 g_npoke;
+
+void bw2_backdrop_sprites(int n, const s32 (*pos)[3], const u32 (*key)[2], const int *slot)
+{
+    int i;
+
+    g_npoke = 0;
+    for (i = 0; i < n && g_npoke < G3D_BACKDROP_SPRITES; i++) {
+        g_poke[g_npoke][0] = (float)pos[i][0] / 4096.0f;
+        g_poke[g_npoke][1] = (float)pos[i][1] / 4096.0f;
+        g_poke[g_npoke][2] = (float)pos[i][2] / 4096.0f;
+        /* the player's side (even positions) stands nearest the camera:
+         * nothing of the map before it (the grass at its feet would cover
+         * its back), the far side at the depth of its place */
+        g_poke[g_npoke][3] = slot[i] <= 7 ? ((slot[i] & 1) == 0 ? -12.0f : 12.0f) : 18.0f;
+        g_key[g_npoke][0] = key[i][0];
+        g_key[g_npoke][1] = key[i][1];
+        g_npoke++;
+    }
+}
+
 static void backdrop_hook(G3dBackdrop *out)
 {
     if (!g_ok || !g_cam || bw_input_frame_number() - g_field_frame > 1u) {
@@ -208,4 +235,57 @@ static void backdrop_hook(G3dBackdrop *out)
     out->scene = &g_scene;
     out->scene_gen = g_gen;
     memcpy(out->sky, g_scene.clear, sizeof out->sky);
+    memcpy(out->poke, g_poke, sizeof out->poke);
+    memcpy(out->key, g_key, sizeof out->key);
+    out->n_poke = g_npoke;
+}
+
+/* 1 when `zone` is inside a building (its area record's isExterior is 0: a
+ * house, a Pokemon Center, a gate), 0 outdoors or when the files cannot be
+ * read.  The field shows an inside in the DS's frame, as Black's eidos does
+ * (engine/ui/field/field.c); the zone header's fly flag is no guide, as the
+ * story's outdoor scenes (the arrival in Aspertia) forbid flying too. */
+int bw2_zone_indoor(unsigned zone)
+{
+    static unsigned char *table;    /* per zone: 1 indoor, 0 outdoor */
+    static unsigned n;
+    static int tried;
+
+    if (!tried) {
+        BwArcFile arc;
+        unsigned char *hdr = NULL, *area = NULL;
+        long hn = 0, an = 0;
+        char path[512];
+        FILE *f;
+
+        tried = 1;
+        if (bw_arc_open(&arc, "a/0/1/2") == 0) {
+            hn = bw_arc_member_size(&arc, 0);
+            hdr = hn > 0 ? (unsigned char *)malloc((size_t)hn) : NULL;
+            if (hdr != NULL && bw_arc_read_member(&arc, 0, hdr, (u32)hn) != hn) {
+                free(hdr);
+                hdr = NULL;
+            }
+            bw_arc_close(&arc);
+        }
+        if (hdr != NULL && bw_data_path(path, sizeof path, "a/0/1/3") == 0 && (f = fopen(path, "rb")) != NULL) {
+            area = (unsigned char *)malloc(8192);
+            an = area != NULL ? (long)fread(area, 1, 8192, f) : 0;
+            fclose(f);
+        }
+        if (hdr != NULL && area != NULL) {
+            unsigned z;
+
+            n = (unsigned)(hn / 48);
+            table = (unsigned char *)calloc(n ? n : 1u, 1);
+            for (z = 0; table != NULL && z < n; z++) {
+                unsigned a = (unsigned)hdr[z * 48u + 2u] | ((unsigned)hdr[z * 48u + 3u] << 8);
+
+                table[z] = (long)a * 10 + 7 <= an && area[a * 10u + 6u] == 0u;
+            }
+        }
+        free(hdr);
+        free(area);
+    }
+    return table != NULL && zone < n ? table[zone] : 0;
 }

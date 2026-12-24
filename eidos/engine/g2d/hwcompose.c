@@ -2021,9 +2021,23 @@ void g2d_hw_hide_main_bgs(u32 mask)
     g_hide_main_bgs = mask & 0x1Fu;     /* BG0..BG3 and the OBJs */
 }
 
+/* g2d_hw_force_main_graphics: the main screen composed as graphics whatever
+ * its display mode (Black 2's title shows the capture of its 3D, VRAM D: the
+ * one-screen layout draws the graphics, its 3D by the GPU at full size). */
+static volatile int g_force_main_graphics;
+
+void g2d_hw_force_main_graphics(int on)
+{
+    g_force_main_graphics = on;
+}
+
 static u32 shown_dispcnt(const Engine *e, u32 dispcnt)
 {
     u32 hide = g_hide_main_bgs;
+
+    if (e->main && g_force_main_graphics) {
+        dispcnt = (dispcnt & ~0x30000u) | 0x10000u;
+    }
 
     if (dispcnt & 8u) {
         hide &= ~1u;                    /* BG0 is the 3D layer: never taken */

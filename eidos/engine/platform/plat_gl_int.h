@@ -178,6 +178,9 @@ struct EidosGl {
     unsigned *gtex_key;            /* per GL texture: what it holds (w, h and
                                       a hash of the texels), so an unchanged
                                       texture is not uploaded again          */
+    unsigned char *gtex_k;         /* per GL texture: its texels' scale (1, or 4:
+                                      a sprite smoothed, eidos_gl3d_sprite_smooth) */
+    GLint u_tscale3;               /* the polygons' u_tscale (-1: not in the shader) */
     unsigned tex_serial;           /* snapshot whose textures are uploaded   */
     int tex_serial_valid;
     float *vtx;

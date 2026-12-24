@@ -122,6 +122,7 @@ static const char *k_fs3 =
     "uniform int u_tex;\n"
     "uniform sampler2D u_texture;\n"
     "uniform ivec2 u_texsize;\n"
+    "uniform int u_tscale;\n"
     "uniform ivec4 u_wrap;\n"        /* repeat s, repeat t, flip s, flip t */
     "uniform int u_alpharef;\n"
     "uniform int u_toon;\n"
@@ -185,8 +186,9 @@ static const char *k_fs3 =
     "            tc = ivec4(texture(u_captex, u_capmap.xy + p * u_capmap.zw) * 255.0 + 0.5);\n"
     "            tc.a = 255;\n"
     "        } else {\n"
-    "            int x = wrapc(int(floor(st.x / 16.0)), u_texsize.x, u_wrap.x, u_wrap.z);\n"
-    "            int y = wrapc(int(floor(st.y / 16.0)), u_texsize.y, u_wrap.y, u_wrap.w);\n"
+    "            int k = max(u_tscale, 1);\n"
+    "            int x = wrapc(int(floor(st.x * float(k) / 16.0)), u_texsize.x * k, u_wrap.x, u_wrap.z);\n"
+    "            int y = wrapc(int(floor(st.y * float(k) / 16.0)), u_texsize.y * k, u_wrap.y, u_wrap.w);\n"
     "            tc = ivec4(texelFetch(u_texture, ivec2(x, y), 0) * 255.0 + 0.5);\n"
     "        }\n"
     "        if (u_mode == 1) {\n"
@@ -211,6 +213,88 @@ static const char *k_fs3 =
     "                 : (u_wbuf == 1) ? clamp((1.0 / gl_FragCoord.w) / 16777216.0, 0.0, 1.0)\n"
     "                                 : gl_FragCoord.z;\n"
     "}\n";
+
+/* Sprites smoothed (EIDOS_SPRITE_SMOOTH=0 turns it off): a texture with
+ * see-through texels (a character, a Pokemon, a cut-out) goes to the GPU
+ * four times finer, by Scale2x twice: the pixel art's stairs become clean
+ * diagonals and curves, with no blur and no colour the art does not have. */
+int eidos_gl3d_sprite_smooth = -1;
+
+static void scale2x(const u32 *src, int w, int h, u32 *dst)
+{
+    int x, y;
+
+    for (y = 0; y < h; y++) {
+        for (x = 0; x < w; x++) {
+            u32 e = src[y * w + x];
+            u32 b = src[(y > 0 ? y - 1 : y) * w + x], hh = src[(y < h - 1 ? y + 1 : y) * w + x];
+            u32 d = src[y * w + (x > 0 ? x - 1 : x)], f = src[y * w + (x < w - 1 ? x + 1 : x)];
+            u32 *o = dst + (size_t)(y * 2) * (size_t)(w * 2) + (size_t)(x * 2);
+
+            if (b != hh && d != f) {
+                o[0] = d == b ? d : e;
+                o[1] = b == f ? f : e;
+                o[w * 2] = d == hh ? d : e;
+                o[w * 2 + 1] = hh == f ? f : e;
+            } else {
+                o[0] = o[1] = o[w * 2] = o[w * 2 + 1] = e;
+            }
+        }
+    }
+}
+
+static int sprite_smooth4(const G3dSnapTex *t, const u8 **out)
+{
+    static u32 *a, *b;
+    static size_t cap;
+    size_t n = (size_t)t->w * t->h, i;
+    int clear = 0, solid = 0;
+
+    if (eidos_gl3d_sprite_smooth < 0) {
+        const char *e = getenv("EIDOS_SPRITE_SMOOTH");
+
+        eidos_gl3d_sprite_smooth = e == NULL || atoi(e) != 0;
+    }
+    if (!eidos_gl3d_sprite_smooth || t->cap || t->rgba == NULL || t->w < 8 || t->h < 8 || n > 256u * 256u) {
+        return 0;
+    }
+    for (i = 0; i < n && !(clear && solid); i++) {
+        u8 al = t->rgba[i * 4 + 3];
+
+        clear |= al == 0;
+        solid |= al == 255;
+    }
+    if (!clear || !solid) {
+        return 0;
+    }
+    if (cap < n * 16u) {
+        u32 *na = (u32 *)realloc(a, n * 4u * sizeof(u32)), *nb;
+
+        if (na == NULL) {
+            return 0;
+        }
+        a = na;
+        nb = (u32 *)realloc(b, n * 16u * sizeof(u32));
+        if (nb == NULL) {
+            return 0;
+        }
+        b = nb;
+        cap = n * 16u;
+    }
+    {
+        u32 *src = (u32 *)malloc(n * sizeof(u32));
+
+        if (src == NULL) {
+            return 0;
+        }
+        memcpy(src, t->rgba, n * 4u);
+        scale2x(src, (int)t->w, (int)t->h, a);
+        free(src);
+    }
+    scale2x(a, (int)t->w * 2, (int)t->h * 2, b);
+    *out = (const u8 *)b;
+    return 1;
+}
 
 /* Edge marking, over the frame just drawn (see the file comment).  A pixel
  * off the frame counts as the clear plane: its ID and depth. */
@@ -1867,6 +1951,7 @@ int eidos_gl3d_init(EidosGl *g)
     LOC(u_tex3, "u_tex");
     LOC(u_texture, "u_texture");
     LOC(u_texsize3, "u_texsize");
+    LOC(u_tscale3, "u_tscale");
     LOC(u_wrap, "u_wrap");
     LOC(u_range, "u_range");
     LOC(u_alpharef, "u_alpharef");
@@ -2061,6 +2146,7 @@ void eidos_gl3d_destroy(EidosGl *g)
     }
     free(g->gtex);
     free(g->gtex_key);
+    free(g->gtex_k);
     free(g->vtx);
 }
 
@@ -2341,7 +2427,7 @@ static int msaa_target(EidosGl *g, GlFb *f, int w, int h)
 /* What the runs of one pass last sent (draw_run): a value that stays is not
  * sent again.  -1: not sent yet in this pass. */
 typedef struct RunSent {
-    GLint mode, toon, a5, front, back, tex3, tw, th, wrap, id, cap;
+    GLint mode, toon, a5, front, back, tex3, tw, th, wrap, id, cap, tk;
     GLint stencil;      /* the stencil function: 0 always, else the reference of "not equal" */
     float zo;           /* u_zover (-1: not sent) */
     float zref;
@@ -2351,7 +2437,7 @@ typedef struct RunSent {
 
 static void run_sent_reset(RunSent *st)
 {
-    st->mode = st->toon = st->a5 = st->front = st->back = st->tex3 = st->tw = st->th = st->wrap = st->id = -1;
+    st->mode = st->toon = st->a5 = st->front = st->back = st->tex3 = st->tw = st->th = st->wrap = st->id = st->tk = -1;
     st->cap = -1;
     st->stencil = -1;
     st->cmask = -1;
@@ -2453,6 +2539,10 @@ static void draw_run(EidosGl *g, const G3dSnapshot *s, const GpuRun *d,
             }
         }
         /* (the Vita's shader takes the two as floats, plat_gl3d_es2.h) */
+        if (g->u_tscale3 >= 0 && st->tk != (GLint)g->gtex_k[d->slot]) {
+            st->tk = (GLint)g->gtex_k[d->slot];
+            g->glUniform1i(g->u_tscale3, st->tk);
+        }
         if (st->tw != tw || st->th != th) {
 #if defined(__vita__)
             g->glUniform2f(g->u_texsize3, (GLfloat)tw, (GLfloat)th);
@@ -2790,9 +2880,18 @@ static int render_into(EidosGl *g, GlFb *fb, const G3dSnapshot *s, int w, int h)
                 return -1;
             }
             g->gtex_key = k;
+            {
+                unsigned char *kk = (unsigned char *)realloc(g->gtex_k, (size_t)c);
+
+                if (kk == NULL) {
+                    return -1;
+                }
+                g->gtex_k = kk;
+            }
             g->cap_gtex = c;
         }
         g->gtex_key[g->n_gtex] = 0;
+        g->gtex_k[g->n_gtex] = 1;
         glGenTextures(1, &g->gtex[g->n_gtex]);
         glBindTexture(GL_TEXTURE_2D, g->gtex[g->n_gtex]);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
@@ -2821,16 +2920,25 @@ static int render_into(EidosGl *g, GlFb *fb, const G3dSnapshot *s, int w, int h)
             }
             g->gtex_key[i] = key;
             glBindTexture(GL_TEXTURE_2D, g->gtex[i]);
-            /* (OpenGL ES 2.0 names the internal format as the data's) */
+            {
+                /* a sprite (a texture with see-through texels) smoothed: its
+                 * texels four times finer, by the pixel-art scaler */
+                const u8 *px = s->tex[i].rgba;
+                int tw4 = (int)s->tex[i].w, th4 = (int)s->tex[i].h;
+
+                g->gtex_k[i] = 1;
+                if (g->u_tscale3 >= 0 && sprite_smooth4(&s->tex[i], &px)) {
+                    g->gtex_k[i] = 4;
+                    tw4 *= 4;
+                    th4 *= 4;
+                }
+                /* (OpenGL ES 2.0 names the internal format as the data's) */
 #if defined(__vita__)
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, (GLsizei)s->tex[i].w,
-                         (GLsizei)s->tex[i].h, 0, GL_RGBA, GL_UNSIGNED_BYTE,
-                         s->tex[i].rgba);
+                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, (GLsizei)tw4, (GLsizei)th4, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
 #else
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, (GLsizei)s->tex[i].w,
-                         (GLsizei)s->tex[i].h, 0, GL_RGBA, GL_UNSIGNED_BYTE,
-                         s->tex[i].rgba);
+                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, (GLsizei)tw4, (GLsizei)th4, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
 #endif
+            }
         }
         g->tex_serial = s->serial;
         g->tex_serial_valid = 1;

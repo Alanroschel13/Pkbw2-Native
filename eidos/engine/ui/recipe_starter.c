@@ -101,6 +101,26 @@ static int debug_on(void)
 
 static int starter_match(void)
 {
+#ifdef EIDOS_FAMILY_BW2
+    /* Black 2's choice is another scene: Bianca holds the case, her figure
+     * a 2D layer over the 3D case, the Pokemon jumping out on the other
+     * screen.  Black's one-screen recipe (the 3D alone, the 2D hidden) cut
+     * her up and lost the Pokemon: the two screens show as the game draws
+     * them until a recipe of its own is made (EIDOS_BW2_STARTER=1 tries
+     * Black's) */
+    {
+        static int on = -1;
+
+        if (on < 0) {
+            const char *e = getenv("EIDOS_BW2_STARTER");
+
+            on = e != NULL && atoi(e) != 0;
+        }
+        if (!on) {
+            return 0;
+        }
+    }
+#endif
     return bw_overlay_is_loaded != NULL && bw_overlay_is_loaded(PSEL_OVERLAY);
 }
 

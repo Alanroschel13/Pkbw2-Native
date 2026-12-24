@@ -1499,6 +1499,39 @@ static void bw2_pace(void)
     g_next_ms = (g_next_ms > now ? g_next_ms : now) + 16;
 }
 
+#ifdef EIDOS_BW2_UI
+/* A screen at the window's height, its edge columns carried out to the
+ * sides (the title's flames go on), no black bars. */
+static void bw2_draw_edge_fill(const u8 *src)
+{
+    static Bw2Img wide_img;
+    static u8 *wide_px;
+    int ww = (int)(192.0f * g_world_rect.w / g_world_rect.h + 0.5f), pad, x, y;
+
+    ww = ww < 256 ? 256 : ww > 640 ? 640 : ww;
+    pad = (ww - 256) / 2;
+    if (wide_px == NULL) {
+        wide_px = (u8 *)malloc((size_t)640 * 192 * 4);
+    }
+    if (wide_px == NULL) {
+        return;
+    }
+    for (y = 0; y < 192; y++) {
+        u8 *row = wide_px + (size_t)y * (size_t)ww * 4;
+        const u8 *sr = src + (size_t)y * 256 * 4;
+
+        for (x = 0; x < ww; x++) {
+            int sx = x - pad;
+
+            sx = sx < 0 ? 0 : sx > 255 ? 255 : sx;
+            memcpy(row + (size_t)x * 4, sr + (size_t)sx * 4, 4);
+        }
+    }
+    bw2_img_set(&wide_img, wide_px, ww, 192, 1);
+    bw2_img_draw(&wide_img, &g_world_rect);
+}
+#endif
+
 /* The two screens composed from the DS's registers and memory, shown. */
 static void bw2_window_present(void)
 {
@@ -1508,11 +1541,19 @@ static void bw2_window_present(void)
     const G3dSnapshot *snap = NULL;
     u32 dispcnt = bw_io_read32(0x04000000u);
     int main_top = (bw_io_read16(0x04000304u) & 0x8000u) != 0;
-    int layer3d = (dispcnt & 0x108u) == 0x108u && ((dispcnt >> 16) & 3u) == 1u;
-    int gpu3d = 0, zero_ok = 0, behind_ok = 0, wide, held = 0;
+    int title_hd = 0;
+    int layer3d, gpu3d = 0, zero_ok = 0, behind_ok = 0, wide, held = 0;
     u32 sn[2] = { 1u, 1u };
     SDL_FRect rt, rb;
 
+#ifdef EIDOS_BW2_UI
+    /* Black 2's title shows the capture of its 3D (a trail, VRAM D): in the
+     * one-screen layout its graphics are composed instead, the 3D drawn by
+     * the GPU at the window's size (the interface's title, edge_fill) */
+    title_hd = g_ui_on && g_uiv.edge_fill && g_gl != NULL && eidos_gl_has3d(g_gl);
+#endif
+    g2d_hw_force_main_graphics(title_hd);
+    layer3d = (dispcnt & 0x108u) == 0x108u && (((dispcnt >> 16) & 3u) == 1u || title_hd);
     /* the 2D side and the capture take the 3D at DS size */
     if (f != NULL && n > 1u) {
         g2d_hw_box_downsample(f, n, g_f1);
@@ -1523,10 +1564,12 @@ static void bw2_window_present(void)
         if (snap != NULL && snap->unsupported == 0u) {
             if ((bw_io_read32(0x04000064u) & 0x80000000u) != 0u) {
                 /* the display capture reads the 3D layer: the real frame at
-                 * DS size, drawn by the GPU */
+                 * DS size, drawn by the GPU (the title: for the capture, the
+                 * screen's 3D drawn again at the window's size) */
                 if (eidos_gl_read3d_1x(g_gl, snap, g_f1, 0) >= 0) {
                     f2d = g_f1;
                 }
+                gpu3d = title_hd && layer3d;
             } else if (layer3d) {
                 gpu3d = 1;
             }
@@ -1659,6 +1702,23 @@ static void bw2_window_present(void)
             SDL_FRect all = { 0.0f, 0.0f, (float)g_px_w / g_px_k, (float)g_px_h / g_px_k };
 
             bw2_fill(0, 0, 0, 255, &all);
+#ifdef EIDOS_BW2_UI
+            if (title_hd && g_world_rect.h > 0.0f) {
+                /* the sides: the edge columns of the screen with its 3D
+                 * as the DS draws it (read back for the capture), the
+                 * middle in full */
+                static u8 side[256 * 192 * 4];
+                u32 i;
+
+                for (i = 0; i < 256u * 192u; i++) {
+                    const u8 *p3 = g_f1 + (size_t)i * 4u;
+
+                    memcpy(side + (size_t)i * 4u, p3[3] != 0u ? p3 : g_screens + (size_t)i * 4u, 4);
+                    side[i * 4u + 3u] = 255u;
+                }
+                bw2_draw_edge_fill(side);
+            }
+#endif
             bw2_screen_gpu3d(snap, g_screens, zero_ok, behind_ok, &g_ds_rect, &g_ds_rect);
         } else if (gpu3d) {
             bw2_screen_gpu3d(snap, g_screens, zero_ok, behind_ok, &g_world_rect, &g_ds_rect);
@@ -1697,33 +1757,7 @@ static void bw2_window_present(void)
                 bw2_fill(8, 6, 14, 150, &all);
             }
         } else if (g_uiv.edge_fill && g_world_rect.h > 0.0f) {
-            /* the screen at the window's height, its edge columns carried
-             * out to the sides (the title's flames go on), no black bars */
-            static Bw2Img wide_img;
-            static u8 *wide_px;
-            const u8 *src = g_uiv.world_screen == 0 ? g_screens : g_screens + 256 * 192 * 4;
-            int ww = (int)(192.0f * g_world_rect.w / g_world_rect.h + 0.5f), pad, x, y;
-
-            ww = ww < 256 ? 256 : ww > 640 ? 640 : ww;
-            pad = (ww - 256) / 2;
-            if (wide_px == NULL) {
-                wide_px = (u8 *)malloc((size_t)640 * 192 * 4);
-            }
-            if (wide_px != NULL) {
-                for (y = 0; y < 192; y++) {
-                    u8 *row = wide_px + (size_t)y * (size_t)ww * 4;
-                    const u8 *sr = src + (size_t)y * 256 * 4;
-
-                    for (x = 0; x < ww; x++) {
-                        int sx = x - pad;
-
-                        sx = sx < 0 ? 0 : sx > 255 ? 255 : sx;
-                        memcpy(row + (size_t)x * 4, sr + (size_t)sx * 4, 4);
-                    }
-                }
-                bw2_img_set(&wide_img, wide_px, ww, 192, 0);
-                bw2_img_draw(&wide_img, &g_world_rect);
-            }
+            bw2_draw_edge_fill(g_uiv.world_screen == 0 ? g_screens : g_screens + 256 * 192 * 4);
         } else {
             bw2_img_draw(g_uiv.world_screen == 0 ? &g_img_top : &g_img_low, &g_ds_rect);
         }
