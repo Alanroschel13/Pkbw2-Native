@@ -97,7 +97,6 @@ typedef struct Bw2Img {
 } Bw2Img;
 static Bw2Img g_img_top, g_img_low;     /* the two screens as composed */
 static u8 g_screens[256 * 384 * 4];
-static u64 g_next_ms;
 /* a phone's window: the buttons (pad.h), one picture under the screens in
  * portrait, one either side of them in landscape (the eidos app turns
  * phones landscape) */
@@ -1486,24 +1485,46 @@ static void bw2_present_over(void)
     }
 }
 
-/* about 60 frames a second (EIDOS_BW2_FAST=1: as fast as it goes, for a
- * long run with no one at the keys; with VSync the swap already waited) */
+/* The DS's own rate, 59.8261 frames a second, steady (EIDOS_BW2_FAST=1:
+ * as fast as it goes, for a long run with no one at the keys).  On a 60 Hz
+ * screen with VSync the swap already waited for the screen: nothing more.
+ * On a 90, 120 or 144 Hz screen VSync alone would run the game at the
+ * screen's rate (twice too fast at 120): the frames are held to the DS's
+ * rate on the performance counter, and VSync shows each one whole.  A
+ * frame that came late starts the count again rather than rushing the
+ * next ones to catch up. */
 static void bw2_pace(void)
 {
-    static int fast = -1;
-    u64 now = SDL_GetTicks();
+    static int fast = -1, vsync60;
+    static u64 freq, period, next;
+    u64 now;
 
     if (fast < 0) {
+        const SDL_DisplayMode *m = g_window != NULL ? SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(g_window)) : NULL;
+        const float hz = m != NULL ? m->refresh_rate : 0.0f;
+
         fast = getenv("EIDOS_BW2_FAST") != NULL;
+        freq = SDL_GetPerformanceFrequency();
+        period = freq * 10000u / 598261u;
+        vsync60 = g_gl != NULL && hz >= 58.5f && hz <= 61.5f;
+        printf("ritmo: tela %.1f Hz, jogo a 59.8 quadros/s (%s)\n", (double)hz,
+               fast ? "sem limite" : vsync60 ? "pelo VSync" : "pelo relogio");
     }
-    if (fast) {
-        g_next_ms = now;
+    if (fast || vsync60) {
         return;
     }
-    if (g_next_ms > now) {
-        SDL_Delay((u32)(g_next_ms - now));
+    now = SDL_GetPerformanceCounter();
+    if (next == 0u || now > next + 3u * period) {
+        next = now;
     }
-    g_next_ms = (g_next_ms > now ? g_next_ms : now) + 16;
+    next += period;
+    if (next > now) {
+        const u64 ms = (next - now) * 1000u / freq;
+
+        if (ms > 0u) {
+            SDL_Delay((u32)ms);
+        }
+    }
 }
 
 #ifdef EIDOS_BW2_UI
