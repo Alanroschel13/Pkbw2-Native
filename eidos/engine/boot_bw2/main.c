@@ -1507,7 +1507,7 @@ static void bw2_window_present(void)
     u32 dispcnt = bw_io_read32(0x04000000u);
     int main_top = (bw_io_read16(0x04000304u) & 0x8000u) != 0;
     int layer3d = (dispcnt & 0x108u) == 0x108u && ((dispcnt >> 16) & 3u) == 1u;
-    int gpu3d = 0, zero_ok = 0, behind_ok = 0, wide;
+    int gpu3d = 0, zero_ok = 0, behind_ok = 0, wide, held = 0;
     u32 sn[2] = { 1u, 1u };
     SDL_FRect rt, rb;
 
@@ -1603,6 +1603,14 @@ static void bw2_window_present(void)
          * two screens side by side */
         wide = g_uiv.mode == EIDOS_VIEW_WORLD && f != NULL && layer3d
             && (g_uiv.follow_3d || (g_uiv.world_screen == 0) == main_top);
+        /* an app over the kept field (the summary draws its Pokemon with
+         * the 3D engine): neither its screens nor its 3D show, and the kept
+         * picture of the field is not replaced */
+        held = g_uiv.mode == EIDOS_VIEW_WORLD && g_uiv.hold_world && g_uiv.hide_2d
+            && g_gl != NULL && g_gl3d != 0;
+        if (held) {
+            wide = 0;
+        }
     }
 #endif
     g_side = g_one && !wide;
@@ -1631,7 +1639,9 @@ static void bw2_window_present(void)
         }
         g3d_hw_set_scale(wide ? scale3d : 1u);
     }
-    if (wide) {
+    if (held) {
+        /* (drawn below, with the interface) */
+    } else if (wide) {
         if (gpu3d) {
             bw2_screen_gpu3d(snap, g_screens, zero_ok, behind_ok, &g_world_rect, &g_ds_rect);
         } else {
