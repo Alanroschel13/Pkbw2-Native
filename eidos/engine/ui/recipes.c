@@ -60,6 +60,7 @@ const EidosUiRecipeGroup eidos_ui_groups[] = {
     { ui_recipes_title_bw2, &ui_recipes_title_bw2_count },
     { ui_recipes_battle, &ui_recipes_battle_count },
     { ui_recipes_bag, &ui_recipes_bag_count },
+    { ui_recipes_shop, &ui_recipes_shop_count },
     { ui_recipes_party, &ui_recipes_party_count },
     { ui_recipes_menus, &ui_recipes_menus_count },
     { ui_recipes_starter, &ui_recipes_starter_count },

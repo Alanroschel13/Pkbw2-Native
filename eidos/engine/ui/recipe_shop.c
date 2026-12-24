@@ -112,6 +112,10 @@ typedef struct Shop {
 /* The ShopTask while the shop screen runs, else NULL: the current event is
  * a script event whose script work keeps the task as its user work. */
 static const u8 *shop_task(void)
+#ifdef EIDOS_FAMILY_BW2
+;
+static int shop_outer(const u8 *t);
+#else
 {
     void *gs, *ev, *ew, *gd, *sw = NULL;
     const u8 *task;
@@ -157,6 +161,10 @@ static const u8 *shop_task(void)
     }
     return task;
 }
+#endif
+
+#ifndef EIDOS_FAMILY_BW2
+static int shop_outer(const u8 *t) { return (int)rd8(t, T_STATE); }
 
 static int shop_read(Shop *s, const u8 *t)
 {
@@ -182,6 +190,115 @@ static int shop_read(Shop *s, const u8 *t)
     }
     return 1;
 }
+#endif
+
+
+/* ------------------------------------------------------------------ */
+/* What the recipe reads, by family                                    */
+/* ------------------------------------------------------------------ */
+
+#ifdef EIDOS_FAMILY_BW2
+/* Black 2's Poke Mart (overlay 36): the unit's own reader
+ * (engine/boot_bw2/unit_exports/src_field_script_script_command_shop.inc). */
+extern int   bw2_shop_info(int *out) SH_WEAK;
+extern int   bw2_shop_entry(int i, u16 *item, u32 *price) SH_WEAK;
+extern u32   bw2_shop_bag_count(u16 item) SH_WEAK;
+extern void *bw2_shop_message(void) SH_WEAK;
+extern void *bw2_shop_message_data(void) SH_WEAK;
+extern u32   bw2_shop_cancel_text_id(void) SH_WEAK;
+
+static int g_b2[12];
+static const u8 g_b2_token[4];
+
+static u32 sh_qty(const u8 *t)    { (void)t; return (u32)(g_b2[10] & 0xFFFF); }
+static u32 sh_price(const u8 *t)  { (void)t; return (u32)g_b2[8]; }
+static u32 sh_maxqty(const u8 *t) { (void)t; return (u32)g_b2[9]; }
+static int sh_yesno(const u8 *t)  { (void)t; return g_b2[6]; }
+static u32 sh_entry_id(const u8 *t, int i)
+{
+    u16 id = 0; u32 pr = 0;
+    (void)t;
+    return bw2_shop_entry != NULL && bw2_shop_entry(i, &id, &pr) ? id : 0;
+}
+static u32 sh_entry_price(const u8 *t, int i)
+{
+    u16 id = 0; u32 pr = 0;
+    (void)t;
+    return bw2_shop_entry != NULL && bw2_shop_entry(i, &id, &pr) ? pr : 0;
+}
+static int sh_bag_count(const u8 *t, u32 item)
+{
+    (void)t;
+    return bw2_shop_bag_count != NULL ? (int)bw2_shop_bag_count((u16)item) : -1;
+}
+static const void *sh_text(const u8 *t) { (void)t; return bw2_shop_message != NULL ? bw2_shop_message() : NULL; }
+static const void *sh_bank(const u8 *t) { (void)t; return bw2_shop_message_data != NULL ? bw2_shop_message_data() : NULL; }
+static u32 sh_quit_id(void) { return bw2_shop_cancel_text_id != NULL ? bw2_shop_cancel_text_id() : MSG_QUIT; }
+static u32 sh_money(const u8 *t) { (void)t; return (u32)g_b2[11]; }
+#else
+static u32 sh_qty(const u8 *t)    { return rd16(t, T_QTY); }
+static u32 sh_price(const u8 *t)  { return rd32(t, T_PRICE); }
+static u32 sh_maxqty(const u8 *t) { return rd32(t, T_MAXQTY); }
+static int sh_yesno(const u8 *t)
+{
+    const void *menu = rdp(t, T_YESNO);
+    return menu != NULL ? (int)rd8(menu, 0x2D) : -1;
+}
+static u32 sh_entry_id(const u8 *t, int i)    { return rd16(t, T_ITEMS + 8u * (u32)i); }
+static u32 sh_entry_price(const u8 *t, int i) { return rd32(t, T_ITEMS + 8u * (u32)i + 4u); }
+static int sh_bag_count(const u8 *t, u32 item)
+{
+    if (MYITEM_SAVEDATA_GetItemQuantity == NULL || rdp(t, T_BAG) == NULL) {
+        return -1;
+    }
+    return (int)MYITEM_SAVEDATA_GetItemQuantity(rdp(t, T_BAG), item, rd16(t, T_HEAP));
+}
+static const void *sh_text(const u8 *t) { return rdp(t, T_TEXT); }
+static const void *sh_bank(const u8 *t) { return rdp(t, T_MSGBANK); }
+static u32 sh_quit_id(void) { return MSG_QUIT; }
+static u32 sh_money(const u8 *t);
+#endif
+
+#ifdef EIDOS_FAMILY_BW2
+/* The shop while it is open (a token: the reads go through the unit's
+ * reader, the frame's numbers kept in g_b2), else NULL. */
+static const u8 *shop_task(void)
+{
+    if (!bw_overlay_is_loaded(36) || bw2_shop_info == NULL || !bw2_shop_info(g_b2)) {
+        return NULL;
+    }
+    return g_b2_token;
+}
+
+static int shop_outer(const u8 *t)
+{
+    (void)t;
+    return g_b2[0];
+}
+
+static int shop_read(Shop *s, const u8 *t)
+{
+    static const signed char k_state[14] = { S_INIT, S_LIST, S_QTY_ENTER, S_QTY, S_LIST_RESUME, S_YESNO_OPEN,
+                                             S_YESNO_OPEN2, S_YESNO, S_PURCHASE, S_PURCHASE, S_PURCHASE,
+                                             S_BONUS, S_MESSAGE, S_EXIT };
+    int st = g_b2[1];
+
+    memset(s, 0, sizeof *s);
+    s->t = t;
+    s->state = st >= 0 && st < 14 ? k_state[st] : S_EXIT;
+    s->count = g_b2[2];
+    s->tm = g_b2[3] == 1;
+    s->bp = g_b2[4] == 1;
+    if (s->count < 0 || s->count > 45 || s->state == S_INIT || s->state >= S_EXIT) {
+        return 0;
+    }
+    s->cursor = g_b2[5];
+    if (s->cursor > s->count) {
+        s->cursor = s->count;
+    }
+    return 1;
+}
+#endif
 
 /* The recipe holds the scene while the camera moves in and out too (task
  * states 0 to 3 and 5 to 6), so the world does not change look between the
@@ -190,7 +307,12 @@ static int match_shop(void)
 {
     const u8 *t = shop_task();
 
-    return t != NULL && rd8(t, T_STATE) <= 6u;
+    #ifdef EIDOS_FAMILY_BW2
+    /* (Black 2's camera returns on the field's own view) */
+    return t != NULL && shop_outer(t) <= 4;
+#else
+    return t != NULL && shop_outer(t) <= 6;
+#endif
 }
 
 /* ------------------------------------------------------------------ */
@@ -203,7 +325,7 @@ static const void *g_seen;
 static const char *quit_label(const Shop *s)
 {
     if (g_quit[0] == '\0') {
-        (void)ui_open_bank_text(rdp(s->t, T_MSGBANK), MSG_QUIT, g_quit, (int)sizeof g_quit, 0);
+        (void)ui_open_bank_text(sh_bank(s->t), sh_quit_id(), g_quit, (int)sizeof g_quit, 0);
         if (g_quit[0] == '\0') {
             snprintf(g_quit, sizeof g_quit, "%s", ui_tr("Quit"));
         }
@@ -214,8 +336,16 @@ static const char *quit_label(const Shop *s)
 /* The text of the message the game prints (its text buffer), as UTF-8. */
 static void message_text(const Shop *s, char *out, int max)
 {
-    (void)ui_strbuf_utf8(rdp(s->t, T_TEXT), out, max, 0);
+    (void)ui_strbuf_utf8(sh_text(s->t), out, max, 0);
 }
+
+#ifdef EIDOS_FAMILY_BW2
+static u32 currency(const Shop *s)
+{
+    return sh_money(s->t);
+}
+#else
+static u32 sh_money(const u8 *t) { (void)t; return 0; }
 
 static u32 currency(const Shop *s)
 {
@@ -237,6 +367,7 @@ static u32 currency(const Shop *s)
     }
     return MISC_GetMoney != NULL ? MISC_GetMoney(rdp(s->t, T_MONEY)) : 0;
 }
+#endif
 
 /* ------------------------------------------------------------------ */
 /* Input to the game                                                   */
@@ -284,10 +415,9 @@ static void walk_list(const Shop *s, u32 now)
 
 static void walk_yesno(const Shop *s, u32 now)
 {
-    const void *menu = rdp(s->t, T_YESNO);
-    int cur;
+    int cur = sh_yesno(s->t);
 
-    if (g_yn_goal < 0 || s->state != S_YESNO || menu == NULL) {
+    if (g_yn_goal < 0 || s->state != S_YESNO || cur < 0) {
         if (s->state != S_YESNO) {
             g_yn_goal = -1;
         }
@@ -296,7 +426,6 @@ static void walk_yesno(const Shop *s, u32 now)
     if (now < g_next) {
         return;
     }
-    cur = (int)rd8(menu, 0x2D);
     if (cur == g_yn_goal) {
         ui_game_key(BW_KEY_A);
         g_yn_goal = -1;
@@ -438,8 +567,7 @@ static void draw_dialog(EidosUiCtx *c, const Shop *s, int mx, int my, int mw, in
     ui_panel(c, dx, dy, dw, dh, UI_CUT_TL | UI_CUT_BR, 8, MODAL_FILL2, ACCENT, 255);
     (void)ui_text_wrapped(c, dx + 12, dy + 10, dw - 24, 16, 6, msg, UI_LIGHT, SHADOW, UI_FONT_LARGE);
     if (yn) {
-        const void *menu = rdp(s->t, T_YESNO);
-        int cur = menu != NULL ? (int)rd8(menu, 0x2D) : 0;
+        int cur = sh_yesno(s->t) < 0 ? 0 : sh_yesno(s->t);
         const char *labels[2];
         int bw = 56, by = dy + dh - row_h - 8, hover = -1;
 
@@ -467,7 +595,7 @@ static void draw_dialog(EidosUiCtx *c, const Shop *s, int mx, int my, int mw, in
             }
         }
     } else if (qty) {
-        u32 n = rd16(s->t, T_QTY), price = rd32(s->t, T_PRICE);
+        u32 n = sh_qty(s->t), price = sh_price(s->t);
         char num[24], total[32], tot_price[24];
         int by = dy + dh - row_h * 2 - 14, bx = dx + 12, nw = 52, wh;
 
@@ -521,7 +649,12 @@ static void run_shop(EidosUiCtx *c, EidosUiView *view, const EidosUiFrame *in)
     view->zoom = 1.0f;
     view->blur = 1;
     view->hide_2d = 1;
-    if (t == NULL || rd8(t, T_STATE) != 4u || !shop_read(&s, t)) {
+#ifdef EIDOS_FAMILY_BW2
+    /* the camera turns to the counter and back on the screen the field's 3D
+     * is on, which the shop moves */
+    view->follow_3d = 1;
+#endif
+    if (t == NULL || shop_outer(t) != 4 || !shop_read(&s, t)) {
         view->blur = 0;
         view->hide_2d = 0;
         return;
@@ -538,7 +671,7 @@ static void run_shop(EidosUiCtx *c, EidosUiView *view, const EidosUiFrame *in)
     }
     if (g_log == 1 && (now % 30u) == 0) {
         fprintf(stderr, "ui: shop state %d cursor %d count %d qty %u max %u tm %d bp %d\n", s.state,
-                s.cursor, s.count, rd16(t, T_QTY), rd32(t, T_MAXQTY), s.tm, s.bp);
+                s.cursor, s.count, sh_qty(t), sh_maxqty(t), s.tm, s.bp);
     }
     browse = s.state == S_LIST || s.state == S_QTY_ENTER || s.state == S_LIST_RESUME;
 
@@ -618,8 +751,8 @@ static void run_shop(EidosUiCtx *c, EidosUiView *view, const EidosUiFrame *in)
             hover_row = idx;
         }
         if (idx < s.count) {
-            u32 id = rd16(t, T_ITEMS + 8u * (u32)idx);
-            u32 price = rd32(t, T_ITEMS + 8u * (u32)idx + 4u);
+            u32 id = sh_entry_id(t, idx);
+            u32 price = sh_entry_price(t, idx);
 
             if (st & EIDOS_UI_HOVER) {
                 hover_item = (int)id;
@@ -674,8 +807,8 @@ static void run_shop(EidosUiCtx *c, EidosUiView *view, const EidosUiFrame *in)
             u32 price = 0;
 
             for (k = 0; k < s.count; k++) {
-                if (rd16(t, T_ITEMS + 8u * (u32)k) == (u32)shown) {
-                    price = rd32(t, T_ITEMS + 8u * (u32)k + 4u);
+                if (sh_entry_id(t, k) == (u32)shown) {
+                    price = sh_entry_price(t, k);
                     break;
                 }
             }
@@ -686,8 +819,8 @@ static void run_shop(EidosUiCtx *c, EidosUiView *view, const EidosUiFrame *in)
             ui_text(c, det_x + (det_w - ui_text_w(nm, UI_FONT_LARGE)) / 2, ty0, nm, UI_WHITE, SHADOW,
                     UI_FONT_LARGE, 1);
             ty0 += 18;
-            if (!s.tm && MYITEM_SAVEDATA_GetItemQuantity != NULL && rdp(t, T_BAG) != NULL) {
-                hav = (int)MYITEM_SAVEDATA_GetItemQuantity(rdp(t, T_BAG), (u32)shown, rd16(t, T_HEAP));
+            if (!s.tm && sh_bag_count(t, (u32)shown) >= 0) {
+                hav = sh_bag_count(t, (u32)shown);
                 snprintf(buf, sizeof buf, ui_trf("In bag \xC3\x97%d"), hav);
                 ui_text(c, det_x + (det_w - ui_text_w(buf, UI_FONT_SMALL)) / 2, ty0, buf, ACCENT,
                         SHADOW, UI_FONT_SMALL, 1);
