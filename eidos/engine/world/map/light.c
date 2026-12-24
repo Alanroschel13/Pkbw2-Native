@@ -43,7 +43,11 @@ static int zone_hour(int season, unsigned tz)
     static const u8 k_fallback[4][5] = {
         { 5, 10, 17, 20, 0 }, { 4, 9, 19, 21, 0 }, { 6, 10, 17, 20, 0 }, { 7, 11, 17, 19, 0 }
     };
+#ifdef EIDOS_FAMILY_BW2
+    const u8 *t = NULL;     /* Black's arm9 address: the table read below */
+#else
     const u8 *t = (const u8 *)bw_arm9_rodata(GA_TIME_ZONE_LIGHT, 20u);
+#endif
 
     if (tz >= 5u) {
         return 0;
@@ -57,7 +61,7 @@ static int zone_hour(int season, unsigned tz)
 
 int bmap_area_record(Ctx *c, unsigned area, unsigned *texset, int *indoor, unsigned *light)
 {
-    unsigned index = (area >= 2u && area < 0xD2u) ? area + (unsigned)(c->season & 3) : area;
+    unsigned index = (area >= 2u && area < AREA_SEASON_END) ? area + (unsigned)(c->season & 3) : area;
     Buf f = bb_of(&c->area_file);
 
     if (index >= AREA_RECORDS) {
@@ -198,7 +202,11 @@ int bmap_weather_look(int id, unsigned setting, unsigned *slope, unsigned *offse
  * index) of archive 0x3E (a/0/6/2), at the scene's time.  The area's light stays when it cannot be read. */
 void bmap_load_weather_lights(Ctx *c, unsigned light, int hour, int minute)
 {
+#ifdef EIDOS_FAMILY_BW2
+    const u8 *t = NULL;     /* Black's arm9 address: no weather light */
+#else
     const u8 *t = (const u8 *)bw_arm9_rodata(GA_WEATHER_LIGHT_MEMBER, 16u * 4u);
+#endif
 
     if (t != NULL && light < 16u) {
         const unsigned member = (unsigned)t[light * 4u] | ((unsigned)t[light * 4u + 1u] << 8)
@@ -318,7 +326,7 @@ void bmap_load_fog(Ctx *c, unsigned zone, Buf headers, BmapScene *s)
 
     s->fog_on = 0;
     s->fog_curve = 0.0f;
-    if (bmap_arc_load(c, "a/0/8/1", 13u, &t) != 0) {
+    if (bmap_arc_load(c, "a/0/8/1", FOG_TABLE_MEMBER, &t) != 0) {
         return;
     }
     for (i = 0; i + 4u <= t.n; i += 4u) {
