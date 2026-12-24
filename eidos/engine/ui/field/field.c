@@ -29,18 +29,6 @@ int field_now(FieldNow *f)
     f->main_state = rd32(f->fm, 0xC0);
 #endif
     f->sub = rdp(f->fm, 0x24);
-#ifdef EIDOS_FAMILY_BW2
-    /* Black 2's story scenes before the Xtransceiver (the arrival in
-     * Aspertia, the walk with the mother) run the field with no lower
-     * screen yet: the field's plain screen, widened like the rest */
-    if (f->sub == NULL || !ui_mem_ok(f->sub)) {
-        f->sub = NULL;
-        f->mode = 5;
-        f->sstate = 0;
-        f->panel = NULL;
-        return 1;
-    }
-#endif
     if (f->sub == NULL || !ui_mem_ok(f->sub)) {
         return 0;
     }
