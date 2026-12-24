@@ -76,6 +76,21 @@ u32 ZONEDATA_GetPlaceNameId(u32 id)
     return ZoneData_GetPlaceNameID((u16)id);
 }
 
+/* The experience a level starts at (pml_pokemon_tool.c), under Black's
+ * names: the summary's "To Next Lv." and the battle's experience bar. */
+extern u32 PML_UtilGetPkmLvExp(u16 species, u16 form, u16 level);
+extern u32 getExpForPkm_Wrapper(void *pkm);
+
+u32 POKE_TOOL_GetExpForLevel(u32 species, u32 form, u32 level)
+{
+    return PML_UtilGetPkmLvExp((u16)species, (u16)form, (u16)level);
+}
+
+u32 POKE_TOOL_GetLevelMinExp(void *pp)
+{
+    return getExpForPkm_Wrapper(pp);
+}
+
 void GF_STANDARD_GetCachedTime(u32 *time)
 {
     RTC_GetCachedTime(time);
