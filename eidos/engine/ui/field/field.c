@@ -76,18 +76,19 @@ extern u16 Field_GetPlayerStateZoneID(void *field) WEAK;
  * the sides.  A zone the player cannot fly from is a room or a cave
  * (GetZoneFlagsEnableFlyFrom, the zone header's flag); it is shown in the
  * DS screen's rectangle, black at the sides, as eidos shows Black's rooms. */
-extern int GetZoneFlagsEnableFlyFrom(u16 zoneId) __attribute__((weak));
+extern int bw2_zone_indoor(unsigned zone) __attribute__((weak));
 int eidos_ui_field_zone(void);
 
+/* an inside (engine/boot_bw2/battle_backdrop.c: the area's isExterior) */
 static int field_zone_indoor(void)
 {
     int zone;
 
-    if (GetZoneFlagsEnableFlyFrom == NULL) {
+    if (bw2_zone_indoor == NULL) {
         return 0;
     }
     zone = eidos_ui_field_zone();
-    return zone >= 0 && zone < 0xFFFF && !GetZoneFlagsEnableFlyFrom((u16)zone);
+    return zone >= 0 && zone < 0xFFFF && bw2_zone_indoor((unsigned)zone);
 }
 #endif
 

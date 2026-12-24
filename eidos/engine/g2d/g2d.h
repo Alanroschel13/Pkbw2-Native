@@ -1164,6 +1164,8 @@ void g2d_hw_hide_main_bgs(u32 mask);
  * it over an opaque black 3D layer, from the same pass.  NULL cancels.
  * g2d_hw_main_zero_done: 1 when the last compose wrote it. */
 void g2d_hw_main_zero_request(u8 *out);
+/* The main screen composed as graphics whatever its display mode (hwcompose.c). */
+void g2d_hw_force_main_graphics(int on);
 int g2d_hw_main_zero_done(void);
 /* The two at once (with rgba3d, and with the 3D off), on the worker pool. */
 int g2d_hw_main_graphics_pair_dsmem(const u8 *rgba3d, u8 *with3d, u8 *without);

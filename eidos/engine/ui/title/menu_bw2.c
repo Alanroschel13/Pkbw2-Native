@@ -255,6 +255,7 @@ static void t2_run(EidosUiCtx *c, EidosUiView *view, const EidosUiFrame *in)
     view->zoom = 1.0f;
     view->hide_2d = 1;
     view->edge_fill = 1;            /* its 3D goes through the display capture */
+    view->ds_only = 1;              /* the 3D in the DS's frame, at full size; the sides carried out */
     g_t2_seen++;
 
     /* the logo, as the game's screen shows it: not while the attract view
