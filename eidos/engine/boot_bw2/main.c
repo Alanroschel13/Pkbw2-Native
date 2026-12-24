@@ -1497,14 +1497,14 @@ static void bw2_present_over(void)
         items[2] = g_layout == BW2_LAYOUT_ONE ? "TELAS: UNICA"
                  : g_layout == BW2_LAYOUT_SIDE ? "TELAS: LADO A LADO" : "TELAS: EMPILHADAS";
         if (texpack_dump()) {
-            snprintf(dump_line, sizeof dump_line, "EXPORTAR: %u TEXTURAS", texpack_dumped());
+            snprintf(dump_line, sizeof dump_line, "EXPORTAR: SIM %u", texpack_dumped());
         } else {
-            snprintf(dump_line, sizeof dump_line, "EXPORTAR TEXTURAS: NAO");
+            snprintf(dump_line, sizeof dump_line, "EXPORTAR: NAO");
         }
         if (texpack_use()) {
             snprintf(pack_line, sizeof pack_line, "TEXTURAS HD: %u", texpack_loaded());
         } else {
-            snprintf(pack_line, sizeof pack_line, "TEXTURAS HD: DESLIGADO");
+            snprintf(pack_line, sizeof pack_line, "TEXTURAS HD: NAO");
         }
         items[3] = dump_line;
         items[4] = pack_line;

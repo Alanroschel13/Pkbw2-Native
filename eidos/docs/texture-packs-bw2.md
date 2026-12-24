@@ -17,7 +17,7 @@ there, else the app's own folder):
 
 ## Making a pack
 
-1. Open the LOG menu, turn on **EXPORTAR TEXTURAS** and play through the
+1. Open the LOG menu, turn on **EXPORTAR** (EXPORTAR: SIM) and play through the
    parts you want to redraw.  Each texture is written once, as
    `<width>x<height>_<name>.png`; the line shows how many were written.
 2. Redraw an image at 2 to 8 times its size each way (the same times both
