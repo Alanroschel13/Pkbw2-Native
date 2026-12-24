@@ -43,6 +43,7 @@
 #include "input.h"
 #include "g2d.h"
 #include "arm7/arm7.h"
+#include "save.h"
 #include "arm7/snd.h"
 #include "plat_crash.h"
 
@@ -856,6 +857,12 @@ static void bw2_window_input(void)
     while (SDL_PollEvent(&ev)) {
         if (ev.type == SDL_EVENT_QUIT) {
             exit(0);
+        }
+        if (ev.type == SDL_EVENT_WILL_ENTER_BACKGROUND || ev.type == SDL_EVENT_DID_ENTER_BACKGROUND
+            || ev.type == SDL_EVENT_TERMINATING || ev.type == SDL_EVENT_LOW_MEMORY) {
+            /* a phone may end the app once it is in the background, with no
+             * exit: what the game saved goes to the file now */
+            (void)bw_arm7_backup_flush();
         }
         if (ev.type == SDL_EVENT_FINGER_DOWN || ev.type == SDL_EVENT_FINGER_MOTION) {
             bw2_finger(&ev.tfinger, w, h, 1);
@@ -2296,6 +2303,38 @@ static int bw2_install(char *data, size_t n)
 }
 #endif
 
+/*
+ * The save's folder on a phone: <EIDOS_USER_DIR>/profiles/bw2-<game code>
+ * (Documents/eidos when the app may write there, so a reinstall keeps it;
+ * else the app's own folder).  A phone has no default folder for it
+ * (sdk/plat_save.c), and without one the game's save stays in memory and
+ * is gone when the app closes.  The PC runs name theirs (BW_SAVE_DIR).
+ */
+static void bw2_save_dir_open(void)
+{
+    const char *base = getenv("EIDOS_USER_DIR");
+    char dir[1200];
+
+    if (bw_save_dir()[0] != '\0') {
+        printf("save: %s/pokeblack.sav\n", bw_save_dir());
+        return;
+    }
+    if (base == NULL || base[0] == '\0') {
+        base = getenv("EIDOS_HOME");
+    }
+    if (base == NULL || base[0] == '\0') {
+        printf("save: nenhuma pasta; o save fica so na memoria\n");
+        return;
+    }
+    snprintf(dir, sizeof dir, "%s/profiles/bw2-" EIDOS_BW2_GAMECODE, base);
+    if (bw_mkdirs_utf8(dir) != 0) {
+        printf("save: nao consegui criar %s\n", dir);
+        return;
+    }
+    bw_set_save_dir(dir);
+    printf("save: %s/pokeblack.sav\n", dir);
+}
+
 int main(int argc, char **argv)
 {
     EidosFrameHooks hooks = { 0 };
@@ -2331,6 +2370,7 @@ int main(int argc, char **argv)
             return 1;
         }
         bw_set_data_root(data);
+        bw2_save_dir_open();
     } else {
         bw_set_data_root(argv[1]);
         if (argc > 2) {
