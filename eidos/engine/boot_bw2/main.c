@@ -2590,6 +2590,11 @@ int main(int argc, char **argv)
     int installed = argc < 2 || argv[1][0] == '-';
 #endif
 
+    /* The game's own pictures as they are: no smoothed "HD" sprites
+     * (plat_g3d.c, EIDOS_SPRITE_SMOOTH) and no texture pack (texpack.c),
+     * unless a run asks for them */
+    setenv("EIDOS_SPRITE_SMOOTH", "0", 0);
+    setenv("EIDOS_TEXPACK", "0", 0);
     {
         /* The DS address space at its own addresses (docs/boot.md,
          * "Identity mapping"), VRAM included, before anything maps memory:

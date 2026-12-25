@@ -194,8 +194,6 @@ public class EidosActivity extends SDLActivity {
             /* the menu's choices (GameMenu) for this start, and its button
              * opens GameMenu in place of the game's own drawn menu */
             SDLActivity.nativeSetenv("EIDOS_BW2_NATIVE_MENU", "1");
-            SDLActivity.nativeSetenv("EIDOS_TEXPACK", p.getBoolean("hd", true) ? "1" : "0");
-            SDLActivity.nativeSetenv("EIDOS_TEXDUMP", p.getBoolean("exportar", false) ? "1" : "0");
             if (p.getBoolean("pads", false)) {
                 SDLActivity.nativeSetenv("EIDOS_BW2_PADS", "1");
             }

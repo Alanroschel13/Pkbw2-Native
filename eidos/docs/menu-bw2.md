@@ -17,7 +17,6 @@ Where the button is:
 |---|---|
 | Início | Continue playing, Save log and screen, Make an error report, the current state |
 | Tela | The screens' layout (one / stacked / side by side), the full controller in the one-screen layout |
-| Texturas | HD textures on or off (with how many are in use), look for new pictures, texture export, the folders |
 | Saves | Write the save to its file now, a dated backup copy (`backups/`) |
 | Depuração | The error report, save log and screen, continuous recording, the log's folder |
 | Sobre | The app's version, the game's build |
@@ -44,8 +43,11 @@ Where the button is:
 
 - **What carries over to the next start.** The choices are kept in the
   `eidos` preferences, and `EidosActivity.getArguments` turns them into
-  environment variables: `EIDOS_BW2_LAYOUT`, `EIDOS_TEXPACK`,
-  `EIDOS_TEXDUMP` and `EIDOS_BW2_PADS`.
+  environment variables: `EIDOS_BW2_LAYOUT` and `EIDOS_BW2_PADS`.
+- **No "HD" look.** The smoothed sprites and the texture pack are off
+  (`EIDOS_SPRITE_SMOOTH=0`, `EIDOS_TEXPACK=0`, set by `main.c` unless a run
+  sets them): the game's own pictures as they are. F7 to F10 still work for
+  tests.
 
 ## The error report
 
