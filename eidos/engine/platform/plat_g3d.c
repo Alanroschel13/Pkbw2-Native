@@ -587,6 +587,17 @@ void bd_sprite_depths(const G3dBackdrop *b, const float r[4][4], float out[G3D_B
         fwd[k] = b->target[k] - b->eye[k];
     }
     l = sqrtf(fwd[0] * fwd[0] + fwd[1] * fwd[1] + fwd[2] * fwd[2]);
+    static float margin = -1.0f;
+
+    if (margin < 0.0f) {
+        /* (EIDOS_SPRITE_DEPTH_MARGIN: units nearer still, so the ground a
+         * little in front of the feet stays behind a sprite whose picture
+         * reaches below its place: White 2's foe stood half in the floor) */
+        const char *e = getenv("EIDOS_SPRITE_DEPTH_MARGIN");
+
+        margin = e != NULL ? (float)atof(e) : 0.0f;
+        margin = margin < 0.0f ? 0.0f : margin;
+    }
     for (i = 0; i < G3D_BACKDROP_SPRITES; i++) {
         float d, p[3], c[4];
 
@@ -599,7 +610,7 @@ void bd_sprite_depths(const G3dBackdrop *b, const float r[4][4], float out[G3D_B
             continue;
         }
         d = ((b->poke[i][0] - b->eye[0]) * fwd[0] + (b->poke[i][1] - b->eye[1]) * fwd[1] +
-             (b->poke[i][2] - b->eye[2]) * fwd[2]) / l - 0.3f;
+             (b->poke[i][2] - b->eye[2]) * fwd[2]) / l - 0.3f - margin;
         if (d < b->znear * 1.01f) {
             out[i] = 1e-6f;
             continue;
