@@ -57,7 +57,7 @@ final class GameMenu {
         SUB = 0xFF9AA3B2, CHIP = 0xFF1C2028, RAIL_ON = 0xFF1C2230;
 
     private static final String[][] TABS = {
-        { "inicio", "Início" }, { "tela", "Tela" }, { "texturas", "Texturas" }, { "saves", "Saves" },
+        { "inicio", "Início" }, { "tela", "Tela" }, { "saves", "Saves" },
         { "depuracao", "Depuração" }, { "sobre", "Sobre" },
     };
 
@@ -280,7 +280,6 @@ final class GameMenu {
         body.removeAllViews();
         switch (p) {
         case "tela": tela(a); break;
-        case "texturas": texturas(a); break;
         case "saves": saves(a); break;
         case "depuracao": depuracao(a); break;
         case "sobre": sobre(a); break;
@@ -406,10 +405,7 @@ final class GameMenu {
                () -> DebugReport.make(a));
         heading(a, "Agora");
         String telas = prefs(a).getString("layout", "stack");
-        info(a, "Estado", "Telas: " + telasName(telas)
-             + "\nTexturas HD: " + (prefs(a).getBoolean("hd", true) ? "ligadas (" + st("hd_em_uso", "0") + " em uso)" : "desligadas")
-             + "\nExportar texturas: " + (prefs(a).getBoolean("exportar", false) ? "ligado" : "desligado")
-             + "\nQuadro do jogo: " + st("frame", "?"));
+        info(a, "Estado", "Telas: " + telasName(telas) + "\nQuadro do jogo: " + st("frame", "?"));
     }
 
     private static String telasName(String id) {
@@ -440,35 +436,6 @@ final class GameMenu {
             }
         });
         note(a, "O botão ☰ abre este menu em qualquer modo de tela.");
-    }
-
-    private static void texturas(Activity a) {
-        SharedPreferences p = prefs(a);
-        heading(a, "Texturas HD");
-        choice(a, "Texturas HD", st("hd_em_uso", "0") + " em uso", p.getBoolean("hd", true) ? "1" : "0", new String[][] {
-            { "1", "Ligadas", "Usa as imagens que você colocou na pasta de texturas. Ligue e desligue para o jogo procurar imagens novas." },
-            { "0", "Desligadas", "O jogo usa só as texturas originais." },
-        }, v -> {
-            p.edit().putBoolean("hd", v.equals("1")).apply();
-            send(v.equals("1") ? KeyEvent.KEYCODE_F9 : KeyEvent.KEYCODE_F10);
-        });
-        action(a, "Procurar imagens novas", "Depois de colocar arquivos na pasta, recarrega sem reiniciar o jogo.", () -> {
-            send(KeyEvent.KEYCODE_F10);
-            send(KeyEvent.KEYCODE_F9);
-            p.edit().putBoolean("hd", true).apply();
-            say("Texturas HD recarregadas.");
-        });
-        choice(a, "Exportar texturas", st("exportadas", "0") + " exportadas", p.getBoolean("exportar", false) ? "1" : "0", new String[][] {
-            { "0", "Não", "Nada é gravado." },
-            { "1", "Sim", "Grava cada textura nova e as figuras montadas (_montado.png e .txt) na pasta de exportação, para você redesenhar." },
-        }, v -> {
-            p.edit().putBoolean("exportar", v.equals("1")).apply();
-            send(v.equals("1") ? KeyEvent.KEYCODE_F7 : KeyEvent.KEYCODE_F8);
-        });
-        heading(a, "Pastas");
-        info(a, "Onde ficam", "Imagens HD (coloque aqui):\n" + st("pasta_hd", new File(userDir(a), "textures/bw2-IRDO").getAbsolutePath())
-             + "\n\nExportadas:\n" + st("pasta_export", new File(userDir(a), "textures/bw2-IRDO-export").getAbsolutePath()));
-        note(a, "Um Pokémon inteiro: pegue o _montado.png exportado, faça a versão HD e salve como _inteiro.png com o mesmo nome na pasta de imagens HD.");
     }
 
     private static void saves(Activity a) {

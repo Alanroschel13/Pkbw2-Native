@@ -115,6 +115,37 @@ void bw2_backdrop_frame(void)
         g_at.season = gd != NULL ? (int)GameData_GetSeason(gd) : 0;
     }
     g_at.ok = 1;
+    {
+        /* (EIDOS_BW2_HEIGHT_AT=frame: the battle's ground where the player
+         * stands, as battle_begin would take it, said once) */
+        static long at = -2;
+
+        if (at == -2) {
+            const char *e = getenv("EIDOS_BW2_HEIGHT_AT");
+
+            at = e != NULL ? atol(e) : -1;
+        }
+        if (at >= 0 && (long)bw_input_frame_number() >= at) {
+            BmapScene sc;
+            float ty = 0.0f;
+            int has;
+
+            at = -1;
+            memset(&sc, 0, sizeof sc);
+            if (bmap_build(&sc, g_at.zone, g_at.x, g_at.z, g_at.season, 12, 0) == 0) {
+                has = bmap_tile_height(&sc, g_at.x, g_at.z, &ty);
+                bmap_set_ref(&sc, g_at.y);
+                fprintf(stderr, "bmap altura: zona %u em %.1f %.1f: jogador %.1f, tabela %s%.1f, chao pelo jogador %.1f\n",
+                        g_at.zone, (double)g_at.x, (double)g_at.z, (double)g_at.y, has ? "" : "(nenhuma) ",
+                        (double)ty, (double)bmap_ground_y(&sc, g_at.x, g_at.z));
+                if (has) {
+                    bmap_set_ref(&sc, ty);
+                    fprintf(stderr, "bmap altura: chao pela tabela %.1f\n", (double)bmap_ground_y(&sc, g_at.x, g_at.z));
+                }
+            }
+            bmap_free(&sc);
+        }
+    }
 }
 
 /* A new battle: its map, built where the player stood. */
@@ -128,6 +159,22 @@ static void battle_begin(void)
 
     g_ok = 0;
     g_cam = 0;
+    {
+        /* (EIDOS_BW2_BMAP_AT="zone x z y facing": a test staged in another
+         * place's map, the player's spot as the field gave it) */
+        const char *e = getenv("EIDOS_BW2_BMAP_AT");
+        unsigned zone, facing;
+        float x, z, y;
+
+        if (e != NULL && sscanf(e, "%u %f %f %f %x", &zone, &x, &z, &y, &facing) == 5) {
+            g_at.zone = zone;
+            g_at.x = x;
+            g_at.z = z;
+            g_at.y = y;
+            g_at.facing = facing;
+            g_at.ok = 1;
+        }
+    }
     if (!g_at.ok) {
         return;
     }
@@ -144,6 +191,8 @@ static void battle_begin(void)
         return;
     }
     g_have = 1;
+    /* the ground the battle stands on: the game's tile height there when
+     * its table has one, else the player's own height (as Black's eidos) */
     if (bmap_tile_height(&g_scene, g_at.x, g_at.z, &ty)) {
         bmap_set_ref(&g_scene, ty);
     } else {
