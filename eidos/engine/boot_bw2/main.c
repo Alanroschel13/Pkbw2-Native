@@ -2595,6 +2595,10 @@ int main(int argc, char **argv)
      * unless a run asks for them */
     setenv("EIDOS_SPRITE_SMOOTH", "0", 0);
     setenv("EIDOS_TEXPACK", "0", 0);
+    /* a sprite's depth 8 units nearer than its place (plat_g3d.c
+     * bd_sprite_depths): the floor around a Pokemon never covers it, a wall
+     * or a tree well in front still does */
+    setenv("EIDOS_SPRITE_DEPTH_MARGIN", "8", 0);
     {
         /* The DS address space at its own addresses (docs/boot.md,
          * "Identity mapping"), VRAM included, before anything maps memory:
