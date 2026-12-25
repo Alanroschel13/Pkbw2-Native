@@ -1052,6 +1052,20 @@ pointers_done:
         u32 edge = in.buttons & ~held;
 
         held = in.buttons;
+        {
+            /* (a run with no one at the screen: the menu opened at a frame, EIDOS_BW2_MENU_AT) */
+            static long menu_at = -2;
+
+            if (menu_at == -2) {
+                const char *e = getenv("EIDOS_BW2_MENU_AT");
+
+                menu_at = e != NULL ? atol(e) : -1;
+            }
+            if (menu_at >= 0 && (long)bw_input_frame_number() >= menu_at) {
+                menu_at = -1;
+                edge |= BW2_PAD_LOG;
+            }
+        }
         if (edge & BW2_PAD_LOG) {
             g_menu = !g_menu;
             g_menu_sel = 0;
