@@ -163,6 +163,14 @@ void w2c_env_SDL_SetMainReady(struct w2c_env *e) { (void)e; SDL_SetMainReady(); 
 u32 w2c_env_SDL_SetHint(struct w2c_env *e, u32 name, u32 value)
 {
     (void)e;
+#ifdef SDL_PLATFORM_ANDROID
+    /* the game asks for the app's own menu (engine/boot_bw2/main.c, the
+     * menu button): EidosActivity.onUnhandledMessage opens GameMenu on the
+     * UI thread */
+    if (strcmp((const char *)M(name), "EIDOS_OPEN_MENU") == 0) {
+        return SDL_SendAndroidMessage(0x8001, 0) ? 1u : 0u;
+    }
+#endif
     return SDL_SetHint((const char *)M(name), (const char *)M(value));
 }
 

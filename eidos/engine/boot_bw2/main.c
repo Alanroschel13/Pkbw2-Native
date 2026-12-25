@@ -175,6 +175,10 @@ static Bw2Hud g_hud[H_N] = {
     { BW_KEY_A, "A", BW2_HUD_DISC }, { BW_KEY_B, "B", BW2_HUD_DISC },
 };
 static int g_pads_on = -1;              /* the full controller in the one-screen layout */
+/* the menu button over the eidos interface (one screen): its top right corner */
+static SDL_FRect g_ui_menu_r;
+static Bw2Img g_ui_menu_img;
+static int g_ui_menu_on = -1, g_ui_menu_w, g_ui_menu_h;
 static int g_hud_on;                    /* this frame: the one-screen controls */
 /* the floating stick: the pointer that holds it (a finger slot, or
  * BW2_FINGERS the mouse), where it landed and where it is */
@@ -360,6 +364,7 @@ static void bw2_layout(int w, int h)
                 g_hud[H_PANEL].r = (SDL_FRect){ m, (float)h - row * 2.0f, cw, bar };
                 g_hud[H_LOG].r = (SDL_FRect){ m, (float)h - row, bar, bar };
             }
+            g_ui_menu_r = (SDL_FRect){ (float)w - m - bar * 1.15f, m, bar * 1.15f, bar * 1.15f };
             /* the stick: anywhere on the left, between the bars */
             g_stick_r = (float)h * 0.12f;
             g_stick_zone = (SDL_FRect){ 0.0f, m * 2.0f + bar, (float)w * 0.42f,
@@ -838,6 +843,111 @@ static void bw2_ui_input(BwInputState *in)
 }
 #endif
 
+/* Texture export and HD textures on or off (the LOG menu, the app's menu). */
+static void bw2_set_export(int on)
+{
+    texpack_set_dump(on);
+    if (texpack_dump()) {
+        const char *d = getenv("EIDOS_TEXDUMP_DIR");
+
+        if (d == NULL || bw_mkdirs_utf8(d) != 0) {
+            texpack_set_dump(0);
+        }
+    }
+    printf("--- menu: exportar texturas %s (%s)\n", texpack_dump() ? "ligado" : "desligado",
+           getenv("EIDOS_TEXDUMP_DIR") != NULL ? getenv("EIDOS_TEXDUMP_DIR") : "sem pasta");
+}
+
+static void bw2_set_hd(int on)
+{
+    texpack_set_use(on);
+    printf("--- menu: texturas HD %s (%s)\n", texpack_use() ? "ligadas" : "desligadas",
+           getenv("EIDOS_TEXPACK_DIR") != NULL ? getenv("EIDOS_TEXPACK_DIR") : "sem pasta");
+}
+
+/*
+ * What the app's menu shows (Android: GameMenu.java reads it as it opens):
+ * w2-debug/estado.txt, "key=value" lines, written whenever it changes.
+ */
+static void bw2_state_write(void)
+{
+    char path[1200], tmp[1210];
+    FILE *f;
+
+    if (g_debug_dir[0] == '\0') {
+        return;
+    }
+    snprintf(path, sizeof path, "%s/estado.txt", g_debug_dir);
+    snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    f = fopen(tmp, "w");
+    if (f == NULL) {
+        return;
+    }
+    fprintf(f, "telas=%s\n", g_layout == BW2_LAYOUT_ONE ? "one" : g_layout == BW2_LAYOUT_SIDE ? "side" : "stack");
+    fprintf(f, "gravar=%d\n", g_rec ? 1 : 0);
+    fprintf(f, "exportar=%d\n", texpack_dump() ? 1 : 0);
+    fprintf(f, "hd=%d\n", texpack_use() ? 1 : 0);
+    fprintf(f, "hd_em_uso=%u\n", texpack_loaded() + texpack_full_loaded());
+    fprintf(f, "exportadas=%u\n", texpack_dumped());
+    fprintf(f, "controle=%d\n", g_pads_on > 0 ? 1 : 0);
+    fprintf(f, "frame=%llu\n", (unsigned long long)eidos_frame_count(&g_loop));
+    fprintf(f, "save=%s\n", bw_save_dir());
+    fprintf(f, "pasta_hd=%s\n", getenv("EIDOS_TEXPACK_DIR") != NULL ? getenv("EIDOS_TEXPACK_DIR") : "");
+    fprintf(f, "pasta_export=%s\n", getenv("EIDOS_TEXDUMP_DIR") != NULL ? getenv("EIDOS_TEXDUMP_DIR") : "");
+    fprintf(f, "build=%s\n", BW2_STR(EIDOS_BW2_BUILD));
+    fclose(f);
+    (void)remove(path);
+    (void)rename(tmp, path);
+}
+
+/*
+ * The app's menu's choices, sent as keys (Android: GameMenu.java,
+ * SDLActivity.onNativeKeyDown): F1 the log and the screen, F2 / F3 the
+ * continuous recording on / off, F4 / F5 / F6 one screen / stacked / side by
+ * side, F7 / F8 texture export on / off, F9 / F10 HD textures on / off, F11
+ * the full controller, F12 the save to its file now and the state.
+ */
+static void bw2_menu_key(SDL_Scancode sc)
+{
+    switch (sc) {
+    case SDL_SCANCODE_F1:
+        bw2_debug_snapshot("menu: salvar log e tela");
+        break;
+    case SDL_SCANCODE_F2:
+    case SDL_SCANCODE_F3:
+        g_rec = sc == SDL_SCANCODE_F2;
+        printf("--- menu: gravacao continua %s: frame %llu\n", g_rec ? "ligada" : "desligada",
+               (unsigned long long)eidos_frame_count(&g_loop));
+        break;
+    case SDL_SCANCODE_F4:
+    case SDL_SCANCODE_F5:
+    case SDL_SCANCODE_F6:
+        g_layout = sc == SDL_SCANCODE_F4 ? BW2_LAYOUT_ONE : sc == SDL_SCANCODE_F5 ? BW2_LAYOUT_STACK : BW2_LAYOUT_SIDE;
+        g_panel = 0;
+        printf("--- menu: telas %d\n", g_layout);
+        break;
+    case SDL_SCANCODE_F7:
+    case SDL_SCANCODE_F8:
+        bw2_set_export(sc == SDL_SCANCODE_F7);
+        break;
+    case SDL_SCANCODE_F9:
+    case SDL_SCANCODE_F10:
+        bw2_set_hd(sc == SDL_SCANCODE_F9);
+        break;
+    case SDL_SCANCODE_F11:
+        g_pads_on = g_pads_on > 0 ? 0 : 1;
+        printf("--- menu: controle completo %s\n", g_pads_on ? "ligado" : "desligado");
+        break;
+    case SDL_SCANCODE_F12:
+        (void)bw_arm7_backup_flush();
+        break;
+    default:
+        return;
+    }
+    g_menu = 0;
+    bw2_state_write();
+}
+
 /* The host's buttons and stylus for the next frame. */
 static void bw2_window_input(void)
 {
@@ -868,6 +978,9 @@ static void bw2_window_input(void)
              * exit: what the game saved goes to the file now */
             (void)bw_arm7_backup_flush();
         }
+        if (ev.type == SDL_EVENT_KEY_DOWN && !ev.key.repeat) {
+            bw2_menu_key(ev.key.scancode);
+        }
         if (ev.type == SDL_EVENT_FINGER_DOWN || ev.type == SDL_EVENT_FINGER_MOTION) {
             bw2_finger(&ev.tfinger, w, h, 1);
         } else if (ev.type == SDL_EVENT_FINGER_UP || ev.type == SDL_EVENT_FINGER_CANCELED) {
@@ -889,7 +1002,35 @@ static void bw2_window_input(void)
     }
 #ifdef EIDOS_BW2_UI
     if (g_ui_on) {
+        int k, held_down[BW2_FINGERS + 1];
+
+        for (k = 0; k <= BW2_FINGERS; k++) {
+            float fx, fy;
+            int down;
+
+            held_down[k] = 0;
+            if (k < BW2_FINGERS) {
+                down = g_fingers[k].down;
+                fx = g_fingers[k].x;
+                fy = g_fingers[k].y;
+            } else {
+                down = (SDL_GetMouseState(&fx, &fy) & SDL_BUTTON_LMASK) != 0;
+            }
+            if (down && fx >= g_ui_menu_r.x && fx < g_ui_menu_r.x + g_ui_menu_r.w && fy >= g_ui_menu_r.y
+                && fy < g_ui_menu_r.y + g_ui_menu_r.h) {
+                in.buttons |= BW2_PAD_LOG;
+                if (k < BW2_FINGERS) {
+                    held_down[k] = 1;
+                    g_fingers[k].down = 0;      /* (the interface does not see it) */
+                }
+            }
+        }
         bw2_ui_input(&in);
+        for (k = 0; k < BW2_FINGERS; k++) {
+            if (held_down[k]) {
+                g_fingers[k].down = 1;
+            }
+        }
         goto pointers_done;
     }
 #endif
@@ -1052,7 +1193,26 @@ pointers_done:
         u32 edge = in.buttons & ~held;
 
         held = in.buttons;
-        if (edge & BW2_PAD_LOG) {
+        {
+            /* (a run with no one at the screen: the menu opened at a frame, EIDOS_BW2_MENU_AT) */
+            static long menu_at = -2;
+
+            if (menu_at == -2) {
+                const char *e = getenv("EIDOS_BW2_MENU_AT");
+
+                menu_at = e != NULL ? atol(e) : -1;
+            }
+            if (menu_at >= 0 && (long)bw_input_frame_number() >= menu_at) {
+                menu_at = -1;
+                edge |= BW2_PAD_LOG;
+            }
+        }
+        if ((edge & BW2_PAD_LOG) && !g_menu && getenv("EIDOS_BW2_NATIVE_MENU") != NULL
+            && (bw2_state_write(), SDL_SetHint("EIDOS_OPEN_MENU", "1"))) {
+            /* the app's own menu (Android: GameMenu.java), over the game,
+             * which reads the state just written; its choices come back as
+             * keys (bw2_menu_key) */
+        } else if (edge & BW2_PAD_LOG) {
             g_menu = !g_menu;
             g_menu_sel = 0;
         } else if (g_menu) {
@@ -1094,21 +1254,10 @@ pointers_done:
                 printf("--- menu: telas %d\n", g_layout);
                 break;
             case 3:
-                texpack_set_dump(!texpack_dump());
-                if (texpack_dump()) {
-                    const char *d = getenv("EIDOS_TEXDUMP_DIR");
-
-                    if (d == NULL || bw_mkdirs_utf8(d) != 0) {
-                        texpack_set_dump(0);
-                    }
-                }
-                printf("--- menu: exportar texturas %s (%s)\n", texpack_dump() ? "ligado" : "desligado",
-                       getenv("EIDOS_TEXDUMP_DIR") != NULL ? getenv("EIDOS_TEXDUMP_DIR") : "sem pasta");
+                bw2_set_export(!texpack_dump());
                 break;
             case 4:
-                texpack_set_use(!texpack_use());
-                printf("--- menu: texturas HD %s (%s)\n", texpack_use() ? "ligadas" : "desligadas",
-                       getenv("EIDOS_TEXPACK_DIR") != NULL ? getenv("EIDOS_TEXPACK_DIR") : "sem pasta");
+                bw2_set_hd(!texpack_use());
                 break;
             case 5:
                 g_menu = 0;
@@ -1842,6 +1991,14 @@ static void bw2_window_present(void)
          * hidden, the LOG menu still opens over it */
         g_npads = 0;
         g_hud_on = 0;
+        if (!g_menu) {
+            if (g_ui_menu_w == 0) {
+                g_ui_menu_on = -1;
+            }
+            bw2_hud_pic(&g_ui_menu_img, &g_ui_menu_r, "=", BW2_HUD_DISC, (g_lit & BW2_PAD_LOG) != 0, &g_ui_menu_on,
+                        &g_ui_menu_w, &g_ui_menu_h);
+            bw2_img_draw(&g_ui_menu_img, &g_ui_menu_r);
+        }
         bw2_present_over();
         g_npads = npads;
         g_hud_on = toggle;
@@ -2417,6 +2574,10 @@ static void bw2_texpack_dirs(void)
         setenv("EIDOS_TEXDUMP_DIR", dir, 1);
     }
     printf("texturas HD: %s\n", getenv("EIDOS_TEXPACK_DIR"));
+    if (texpack_dump()) {
+        bw2_set_export(1);      /* (export chosen for this start: its folder made now) */
+    }
+    bw2_state_write();
 }
 
 int main(int argc, char **argv)

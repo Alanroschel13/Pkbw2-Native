@@ -84,11 +84,26 @@ public class EidosActivity extends SDLActivity {
     private boolean mLeftForPage;
 
     private boolean haveFileAccess() {
+        return haveFileAccessStatic(this);
+    }
+
+    static boolean haveFileAccessStatic(Context c) {
         if (Build.VERSION.SDK_INT >= 30 /* Android 11 (R) */) {
             return Environment.isExternalStorageManager();
         }
-        return checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        return c.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
             == PackageManager.PERMISSION_GRANTED;
+    }
+
+    /* The game's menu button (host/sdl.c, the EIDOS_OPEN_MENU hint): the
+     * app's menu, GameMenu, over the game. */
+    @Override
+    protected boolean onUnhandledMessage(int command, Object param) {
+        if (command == 0x8001) {
+            GameMenu.show(this);
+            return true;
+        }
+        return super.onUnhandledMessage(command, param);
     }
 
     private static void askDone() {
@@ -172,9 +187,18 @@ public class EidosActivity extends SDLActivity {
         {
             /* the screens' layout the player chose on the home screen
              * (HomeActivity): engine/boot_bw2/main.c reads it */
-            String layout = getSharedPreferences("eidos", MODE_PRIVATE).getString("layout", "stack");
+            SharedPreferences p = getSharedPreferences("eidos", MODE_PRIVATE);
+            String layout = p.getString("layout", "stack");
 
             SDLActivity.nativeSetenv("EIDOS_BW2_LAYOUT", layout);
+            /* the menu's choices (GameMenu) for this start, and its button
+             * opens GameMenu in place of the game's own drawn menu */
+            SDLActivity.nativeSetenv("EIDOS_BW2_NATIVE_MENU", "1");
+            SDLActivity.nativeSetenv("EIDOS_TEXPACK", p.getBoolean("hd", true) ? "1" : "0");
+            SDLActivity.nativeSetenv("EIDOS_TEXDUMP", p.getBoolean("exportar", false) ? "1" : "0");
+            if (p.getBoolean("pads", false)) {
+                SDLActivity.nativeSetenv("EIDOS_BW2_PADS", "1");
+            }
         }
         if (haveFileAccess()) {
             java.io.File dir = new java.io.File(
